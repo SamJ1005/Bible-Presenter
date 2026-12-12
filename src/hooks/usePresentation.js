@@ -36,6 +36,9 @@ export default function usePresentation({ getTamilVerse, getEnglishVerse, tamilB
         presentationBgType: settings.presentationBgType ?? "color",
         presentationBgImage: settings.presentationBgImage ?? "",
         lowerThirdBgImage: settings.lowerThirdBgImage ?? "",
+        lowerThirdBgType: settings.lowerThirdBgType ?? (settings.lowerThirdBgImage ? "image" : "transparent"),
+        lowerThirdBgColor: settings.lowerThirdBgColor ?? "#000000",
+        lowerThirdBgOpacity: settings.lowerThirdBgOpacity ?? 0.75,
         presentationBgColor: settings.presentationBgColor ?? settings.presentationSolidColor ?? "black",
         presentationTextColor: settings.presentationTextColor ?? "white",
         lowerThirdTextColor: settings.lowerThirdTextColor ?? "white",
@@ -43,6 +46,9 @@ export default function usePresentation({ getTamilVerse, getEnglishVerse, tamilB
         showLowerThirdWindow: settings.showLowerThirdWindow === true,
         enableTransition: settings.enableTransition ?? false,
         customWatermark: settings.customWatermark ?? "",
+        watermarkOpacity: settings.watermarkOpacity ?? 1,
+        refUnderlineColor: settings.refUnderlineColor ?? "#b4b4b4",
+        refUnderlineOpacity: settings.refUnderlineOpacity ?? 0.92,
       };
     }
 
@@ -69,6 +75,9 @@ export default function usePresentation({ getTamilVerse, getEnglishVerse, tamilB
         presentationBgType: settings.presentationBgType ?? "color",
         presentationBgImage: settings.presentationBgImage ?? "",
         lowerThirdBgImage: settings.lowerThirdBgImage ?? "",
+        lowerThirdBgType: settings.lowerThirdBgType ?? (settings.lowerThirdBgImage ? "image" : "transparent"),
+        lowerThirdBgColor: settings.lowerThirdBgColor ?? "#000000",
+        lowerThirdBgOpacity: settings.lowerThirdBgOpacity ?? 0.75,
         presentationBgColor: settings.presentationBgColor ?? "black",
         presentationTextColor: settings.presentationTextColor ?? "white",
         lowerThirdTextColor: settings.lowerThirdTextColor ?? "white",
@@ -76,6 +85,9 @@ export default function usePresentation({ getTamilVerse, getEnglishVerse, tamilB
         showLowerThirdWindow: settings.showLowerThirdWindow === true,
         enableTransition: settings.enableTransition ?? false,
         customWatermark: settings.customWatermark ?? "",
+        watermarkOpacity: settings.watermarkOpacity ?? 1,
+        refUnderlineColor: settings.refUnderlineColor ?? "#b4b4b4",
+        refUnderlineOpacity: settings.refUnderlineOpacity ?? 0.92,
       };
     }
 
@@ -105,6 +117,9 @@ export default function usePresentation({ getTamilVerse, getEnglishVerse, tamilB
       presentationBgType: settings.presentationBgType ?? "color",
       presentationBgImage: settings.presentationBgImage ?? "",
       lowerThirdBgImage: settings.lowerThirdBgImage ?? "",
+      lowerThirdBgType: settings.lowerThirdBgType ?? (settings.lowerThirdBgImage ? "image" : "transparent"),
+      lowerThirdBgColor: settings.lowerThirdBgColor ?? "#000000",
+      lowerThirdBgOpacity: settings.lowerThirdBgOpacity ?? 0.75,
       presentationBgColor: settings.presentationBgColor ?? "black",
       presentationTextColor: settings.presentationTextColor ?? "white",
       lowerThirdTextColor: settings.lowerThirdTextColor ?? "white",
@@ -112,6 +127,9 @@ export default function usePresentation({ getTamilVerse, getEnglishVerse, tamilB
       showLowerThirdWindow: settings.showLowerThirdWindow === true,
       enableTransition: settings.enableTransition ?? false,
       customWatermark: settings.customWatermark ?? "",
+      watermarkOpacity: settings.watermarkOpacity ?? 1,
+      refUnderlineColor: settings.refUnderlineColor ?? "#b4b4b4",
+      refUnderlineOpacity: settings.refUnderlineOpacity ?? 0.92,
     };
   }
 

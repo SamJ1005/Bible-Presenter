@@ -8,8 +8,8 @@
     :root {
       --bg: #000;
       --text: #fff;
+      
     }
-
     html,
     body {
       width: 100%;
@@ -56,6 +56,7 @@
 
     #referenceArea {
       min-height: 5%;
+      flex-shrink: 0;
       display: flex;
       align-items: flex-start;
       justify-content: center;
@@ -77,6 +78,9 @@
 
     #verseArea {
       flex: 1;
+      min-height: 0;
+      overflow: hidden;
+      box-sizing: border-box;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -108,6 +112,14 @@
       line-height: 1.35;
       word-break: keep-all;
       overflow-wrap: anywhere;
+    }
+
+    #tamilText b,
+    #tamilText strong,
+    #englishText b,
+    #englishText strong {
+      font-weight: 900 !important;
+      -webkit-text-stroke: 0.032em currentColor;
     }
 
     .word-shrink {
@@ -170,6 +182,10 @@
       align-items: center;
       justify-content: center;
       transition: opacity 160ms ease, background 160ms ease, transform 160ms ease;
+    }
+
+    #presentationExit[hidden] {
+      display: none !important;
     }
 
     #presentationExit:hover,
@@ -269,14 +285,29 @@
       if (!imgPath) return 'none';
       const clean = imgPath.replace(/\\/g, '/');
       if (clean.startsWith('http') || clean.startsWith('data:')) return `url("${clean}")`;
-      if (clean.startsWith('templates/') || clean.startsWith('/templates/') || clean.startsWith('wallpapers/') || clean.startsWith('/wallpapers/')) {
-        const tPath = clean.replace(/^\//, '');
+
+      let normalized = clean.replace(/^\//, '');
+      if (normalized.startsWith('public/')) {
+        normalized = normalized.slice('public/'.length);
+      } else if (normalized.startsWith('dist/')) {
+        normalized = normalized.slice('dist/'.length);
+      }
+
+      if (normalized.startsWith('templates/') || normalized.startsWith('wallpapers/')) {
         if (window.location.protocol === 'blob:') {
-          return `url("/${tPath}")`;
-        } else if (window.location.href.includes('/dist/electron/') || window.location.href.includes('/app.asar/')) {
-          return `url("../${tPath}")`;
+          return `url("/${normalized}")`;
+        }
+        const isPackaged =
+          window.location.search.includes('isPackaged=1') ||
+          window.location.href.includes('app.asar') ||
+          window.location.href.includes('/resources/') ||
+          window.location.href.includes('\\resources\\') ||
+          Boolean(window.presentationAPI && window.presentationAPI.isPackaged);
+
+        if (isPackaged) {
+          return `url("../dist/${normalized}")`;
         } else {
-          return `url("../public/${tPath}")`;
+          return `url("../public/${normalized}")`;
         }
       }
       if (!clean.startsWith('file:///')) return `url("file:///${clean}")`;
@@ -320,7 +351,7 @@
         text.includes("தெச");
       const isLongText = text.length > 20;
 
-      let vw = (isSmallRef || (isMultiVerse && isLongText)) ? 4.2 : (isMultiVerse ? 4.8 : 5.5);
+      let vw = (isSmallRef || (isMultiVerse && isLongText)) ? 4.6 : (isMultiVerse ? 4.8 : 5.5);
       refEl.style.fontSize = vw + "vw";
 
       const refAreaEl = document.getElementById("referenceArea");
@@ -370,18 +401,21 @@
 
       // Guard blank / null presentation
       if (!data || data.isBlank) {
-        if (exitButton) exitButton.hidden = !(data && data.showExitControl);
+        if (exitButton) {
+          const showExit = Boolean(data && data.showExitControl && (data.presentationLayout === "fullscreen" || data.isBlank));
+          exitButton.hidden = !showExit;
+          exitButton.style.display = showExit ? "flex" : "none";
+        }
         if (ref) ref.innerText = "";
         if (tamil) tamil.innerText = "";
         if (eng) eng.innerText = "";
         if (watermark) watermark.innerText = "";
         if (mediaArea) mediaArea.style.display = "none";
         if (mediaVideo) mediaVideo.pause();
-        if (bgLayer) {
-          bgLayer.style.backgroundImage = "none";
-          bgLayer.style.backgroundColor = "#000000";
-        }
-        window.bgCache = { type: 'black', val: null, layout: 'fullscreen' };
+
+        const settings = (data && data.settings) || data || {};
+        applyFullscreenBackground(bgLayer, settings, getSafeBgUrl);
+
         document.body.classList.add('ready');
         return;
       }
@@ -393,7 +427,11 @@
       }
 
       // Show exit button only when presentation covers the primary display
-      if (exitButton) exitButton.hidden = !(data.showExitControl && data.presentationLayout === "fullscreen");
+      if (exitButton) {
+        const showExit = Boolean(data && data.showExitControl && data.presentationLayout === "fullscreen");
+        exitButton.hidden = !showExit;
+        exitButton.style.display = showExit ? "flex" : "none";
+      }
 
       document.body.classList.add('ready');
       document.body.style.opacity = '';
@@ -429,6 +467,19 @@
       if (watermark) {
         watermark.innerText = settings.customWatermark || "";
         watermark.style.color = textColor;
+        watermark.style.opacity = settings.watermarkOpacity !== undefined ? String(settings.watermarkOpacity) : "1";
+      }
+      if (ref) {
+        const hex = (settings.refUnderlineColor || "#b4b4b4").replace("#", "");
+        const alpha = settings.refUnderlineOpacity !== undefined ? Number(settings.refUnderlineOpacity) : 0.92;
+        if (/^[0-9a-fA-F]{6}$/.test(hex)) {
+          const r = parseInt(hex.slice(0, 2), 16);
+          const g = parseInt(hex.slice(2, 4), 16);
+          const b = parseInt(hex.slice(4, 6), 16);
+          ref.style.textDecorationColor = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+        } else {
+          ref.style.textDecorationColor = settings.refUnderlineColor || "#b4b4b4ec";
+        }
       }
 
       const applyContent = () => {
@@ -613,8 +664,8 @@
 
           // --- MATCH presentation.html LOGIC ---
           const type = getVerseType(
-            data.tamilText ? data.tamilText.replace(/<[^>]*>/g, "") : "",
-            data.englishText ? data.englishText.replace(/<[^>]*>/g, "") : "",
+            tamilEnabled && data.tamilText ? data.tamilText.replace(/<[^>]*>/g, "") : "",
+            englishEnabled && data.englishText ? data.englishText.replace(/<[^>]*>/g, "") : "",
           );
 
           const isSingle = !indexStr.includes(",") && !indexStr.includes("-");
@@ -630,7 +681,7 @@
           };
 
           let effectiveType = type;
-          if (isSingle && (type === "small" || type === "medium")) {
+          if (isSingle && (type === "small" || type === "medium" || !tamilEnabled || !englishEnabled)) {
             effectiveType = "huge";
           } else if (!isSingle) {
             effectiveType = verseCount === 2 ? "multi2" : "multi";
@@ -644,50 +695,14 @@
           tamil.style.lineHeight = tLineHeight;
           eng.style.lineHeight = eLineHeight;
 
-          let tamilVW = preset.tamil;
-          let engVW = preset.eng;
-
-          if (tamilVW < 1.5) tamilVW = 1.5;
-          if (engVW < 1.2) engVW = 1.2;
-
-          tamil.style.fontSize = tamilVW + "vw";
-          eng.style.fontSize = engVW + "vw";
-
-          // Auto-shrink to fit screen
-          let safety = 0;
-          while (
-            (box.scrollHeight > box.clientHeight ||
-              tamil.scrollWidth > box.clientWidth ||
-              eng.scrollWidth > box.clientWidth) &&
-            tamilVW > preset.min &&
-            safety < 120
-          ) {
-            tamilVW -= 0.1;
-            engVW -= 0.08;
-            tamil.style.fontSize = tamilVW + "vw";
-            eng.style.fontSize = engVW + "vw";
-            safety++;
-          }
-
-          // Apply font size offsets AFTER auto-shrink
-          const offset = data.fontSizeOffset || 0;
-          const globalTamilOffset = (data.tamilFontOffset || 0) * 0.15;
-          const globalEngOffset = (data.englishFontOffset || 0) * 0.12;
-
-          tamilVW += offset * 0.15 + globalTamilOffset;
-          engVW += offset * 0.12 + globalEngOffset;
-
-          tamil.style.fontSize = tamilVW + "vw";
-          eng.style.fontSize = engVW + "vw";
-
-          // Fit reference/index (matches regular presentation size & 80% width filling for multi-verse)
+          // Fit reference/index and apply layout bounds BEFORE fitting verse font size
           fitReference(ref, data);
 
           // Layout blocks for fullscreen
           if (type === "small" || type === "medium") {
             box.style.marginTop = "0";
             if (isSingle) {
-              verseArea.style.padding = layoutOverrides.versePaddingTop !== undefined ? `${layoutOverrides.versePaddingTop}vh 3vw 0` : "0.5vh 3vw 0";
+              verseArea.style.padding = layoutOverrides.versePaddingTop !== undefined ? `${layoutOverrides.versePaddingTop}vh 3vw 0` : "1vh 3vw 0";
               box.style.gap = "0";
               box.style.justifyContent = "center";
               verseArea.style.justifyContent = "center";
@@ -715,7 +730,55 @@
             refArea.style.height = "5%";
           }
 
-          refArea.style.paddingTop = layoutOverrides.indexPaddingTop !== undefined ? `${layoutOverrides.indexPaddingTop}vh` : "2.5vh";
+          if (layoutOverrides.indexPaddingTop !== undefined) {
+            refArea.style.paddingTop = `${layoutOverrides.indexPaddingTop}vh`;
+          } else if (data.isPrimaryDisplay || window.innerHeight <= 800) {
+            refArea.style.height = "auto";
+            refArea.style.minHeight = "5%";
+            refArea.style.alignItems = "flex-start";
+            refArea.style.paddingTop = "2.5vh";
+          } else {
+            refArea.style.alignItems = "center";
+            refArea.style.paddingTop = "3.5vh";
+          }
+
+          let tamilVW = preset.tamil;
+          let engVW = preset.eng;
+
+          if (tamilVW < 1.5) tamilVW = 1.5;
+          if (engVW < 1.2) engVW = 1.2;
+
+          tamil.style.fontSize = tamilVW + "vw";
+          eng.style.fontSize = engVW + "vw";
+
+          // Auto-shrink to fit screen
+          if (box.clientHeight > 0 && box.clientWidth > 0) {
+            let safety = 0;
+            while (
+              (box.scrollHeight > box.clientHeight ||
+                (tamil.style.display !== 'none' && tamil.scrollWidth > box.clientWidth) ||
+                (eng.style.display !== 'none' && eng.scrollWidth > box.clientWidth)) &&
+              (tamilEnabled ? tamilVW > preset.min : engVW > preset.min) &&
+              safety < 120
+            ) {
+              tamilVW -= 0.1;
+              engVW -= 0.08;
+              tamil.style.fontSize = tamilVW + "vw";
+              eng.style.fontSize = engVW + "vw";
+              safety++;
+            }
+          }
+
+          // Apply font size offsets AFTER auto-shrink
+          const offset = data.fontSizeOffset || 0;
+          const globalTamilOffset = (data.tamilFontOffset || 0) * 0.15;
+          const globalEngOffset = (data.englishFontOffset || 0) * 0.12;
+
+          tamilVW += offset * 0.15 + globalTamilOffset;
+          engVW += offset * 0.12 + globalEngOffset;
+
+          tamil.style.fontSize = tamilVW + "vw";
+          eng.style.fontSize = engVW + "vw";
         }
 
         // Swap display order based on primary language
@@ -739,18 +802,18 @@
 
       if (settings.enableTransition) {
         contentLayers.forEach(l => {
-          l.style.transition = "opacity 0.04s ease-out";
+          l.style.transition = "opacity 0.15s ease-out";
           l.style.opacity = "0";
         });
 
         window.activeTransition = setTimeout(() => {
           applyContent();
           contentLayers.forEach(l => {
-            l.style.transition = "opacity 0.06s ease-in";
+            l.style.transition = "opacity 0.22s ease-in";
             l.style.opacity = "1";
           });
           window.activeTransition = null;
-        }, 50);
+        }, 160);
       } else {
         contentLayers.forEach(l => {
           l.style.transition = "";
@@ -829,6 +892,11 @@
     })();
 
     const exitBtn = document.getElementById("presentationExit");
+    const urlParams = new URLSearchParams(window.location.search);
+    if (exitBtn && urlParams.get("isPrimary") === "0") {
+      exitBtn.hidden = true;
+      exitBtn.style.display = "none";
+    }
     if (exitBtn) {
       exitBtn.addEventListener("click", () => {
         document.body.style.transition = "opacity 0.15s ease-out";

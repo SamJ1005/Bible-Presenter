@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import Login from "./Login/Login";
 import { auth } from "../firebase";
 import { signOut } from "firebase/auth";
@@ -7,12 +7,13 @@ import packageInfo from "../../package.json";
 import { isMaintenanceAllowed } from "../utils/maintenanceAuth";
 import { toast } from "react-hot-toast";
 import { getBundledFullscreenWallpapers, getBundledLowerThirdWallpapers } from "../utils/defaultWallpapers";
+import VSCodeColorPicker from "./VSCodeColorPicker";
 
 // Reusable section card component
 const SettingsCard = ({ title, children, style = {} }) => (
   <div style={{
-    marginBottom: "20px",
-    padding: "18px 20px",
+    marginBottom: "14px",
+    padding: "14px 16px",
     borderRadius: "10px",
     background: "rgba(128, 128, 128, 0.06)",
     border: "1px solid rgba(128, 128, 128, 0.15)",
@@ -20,13 +21,13 @@ const SettingsCard = ({ title, children, style = {} }) => (
   }}>
     {title && (
       <h3 style={{
-        margin: "0 0 14px 0",
-        fontSize: "15px",
+        margin: "0 0 10px 0",
+        fontSize: "14px",
         fontWeight: 700,
         letterSpacing: "0.3px",
         opacity: 0.85,
         borderBottom: "1px solid rgba(128, 128, 128, 0.12)",
-        paddingBottom: "10px"
+        paddingBottom: "8px"
       }}>
         {title}
       </h3>
@@ -176,6 +177,21 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [displays, setDisplays] = React.useState([]);
+  const [obsInfo, setObsInfo] = useState(null);
+  const [obsPasswordInput, setObsPasswordInput] = useState("");
+  const [showObsPassword, setShowObsPassword] = useState(false);
+
+  useEffect(() => {
+    if (window.api?.getObsInfo) {
+      window.api.getObsInfo().then((info) => {
+        if (info) {
+          setObsInfo(info);
+          setObsPasswordInput(info.password || "");
+        }
+      }).catch(() => {});
+    }
+  }, []);
+
   const [activeTab, setActiveTab] = useState(() => {
     try {
       return localStorage.getItem("settings_active_subtab") || "display";
@@ -517,7 +533,16 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
       {/* Compact Cloud Sync control */}
       {user && (
         <div
+          role="switch"
+          tabIndex={0}
+          aria-checked={isCloudSyncOn}
           onClick={() => setSettings(prev => ({ ...prev, cloudSyncEnabled: !isCloudSyncOn }))}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setSettings(prev => ({ ...prev, cloudSyncEnabled: !isCloudSyncOn }));
+            }
+          }}
           style={{
             width: "fit-content",
             maxWidth: "100%",
@@ -650,16 +675,18 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
       {/* CATEGORIZED SUB-TABS NAVIGATION */}
       <div style={{
         display: "flex",
-        gap: "10px",
+        gap: "6px",
         marginBottom: "0",
         flex: 1,
         minWidth: 0,
-        flexWrap: "wrap"
+        flexWrap: "wrap",
+        alignItems: "center"
       }}>
         {[
           { id: "display", label: "General & Display", icon: "🌐" },
           { id: "fullscreen", label: "Fullscreen Presentation", icon: "🖥️" },
-          { id: "lowerthird", label: "Lower Third Presentation", icon: "📺" }
+          { id: "lowerthird", label: "Lower Third Presentation", icon: "📺" },
+          { id: "connection", label: "Connection", icon: "🔗" }
         ].map((tab) => {
           const isActive = activeTab === tab.id;
           return (
@@ -669,9 +696,9 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
               style={{
                 display: "flex",
                 alignItems: "center",
-                gap: "8px",
-                padding: "10px 18px",
-                borderRadius: "8px",
+                gap: "6px",
+                padding: "7px 12px",
+                borderRadius: "7px",
                 border: isActive
                   ? (theme === "dark" ? "1px solid rgba(0, 255, 153, 0.4)" : "1px solid rgba(0, 51, 153, 0.4)")
                   : "1px solid transparent",
@@ -682,13 +709,12 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
                   ? (theme === "dark" ? "#00ff99" : "#003399")
                   : (theme === "dark" ? "#aaa" : "#555"),
                 fontWeight: isActive ? 700 : 500,
-                fontSize: "14px",
+                fontSize: "13px",
                 cursor: "pointer",
                 transition: "all 0.2s ease",
-                outline: "none"
               }}
             >
-              <span style={{ fontSize: "16px" }}>{tab.icon}</span>
+              <span style={{ fontSize: "14px" }}>{tab.icon}</span>
               <span>{tab.label}</span>
             </button>
           );
@@ -748,6 +774,23 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
                 <input type="text" value={settings.customWatermark || ""} placeholder="e.g. Church Name / Logo" onChange={(e) => setSettings((prev) => ({ ...prev, customWatermark: e.target.value }))}
                   style={{ width: "100%", padding: "7px 10px", borderRadius: "6px", fontSize: "13px", boxSizing: "border-box", border: theme === 'dark' ? '1px solid #444' : '1px solid #ccc', background: theme === 'dark' ? '#1a1a1a' : '#fff', color: theme === 'dark' ? '#e0e0e0' : '#222' }}
                 />
+                <div style={{ marginTop: "10px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "4px" }}>
+                    <span style={{ fontSize: "12px", fontWeight: 600, opacity: 0.85 }}>Watermark Transparency:</span>
+                    <span style={{ fontSize: "12px", fontWeight: 700, color: theme === "dark" ? "#00ff99" : "#003399" }}>
+                      {Math.round((settings.watermarkOpacity !== undefined ? settings.watermarkOpacity : 1) * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                    value={Math.round((settings.watermarkOpacity !== undefined ? settings.watermarkOpacity : 1) * 100)}
+                    onChange={(e) => setSettings((prev) => ({ ...prev, watermarkOpacity: Number(e.target.value) / 100 }))}
+                    style={{ width: "50%", maxWidth: "200px", cursor: "pointer" }}
+                  />
+                </div>
               </div>
             </SettingsCard>
 
@@ -999,7 +1042,7 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
             {/* Presentation Windows */}
             <SettingsCard title="Presentation Windows">
               <div style={{ fontSize: '12px', color: theme === 'dark' ? '#a0a0a0' : '#555', marginBottom: '12px', lineHeight: 1.5 }}>
-                Choose which presentation windows to display (you can enable both for OBS).
+                Choose which presentation windows to display.
               </div>
               <div style={{ marginBottom: '10px' }}>
                 <label style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px' }}>
@@ -1026,7 +1069,7 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
                   <span>Show Lower Third Window</span>
                 </label>
                 <div style={{ fontSize: '12px', color: theme === 'dark' ? '#8e8e8e' : '#666', marginTop: '2px', marginLeft: '26px' }}>
-                  Transparent overlay window for live stream / OBS / vMix
+                  Transparent overlay window for live stream
                 </div>
               </div>
             </SettingsCard>
@@ -1147,8 +1190,11 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
                 </label>
                 {settings.presentationBgType === "custom" && (
                   <div style={{ marginTop: "8px", marginLeft: "24px", display: "flex", alignItems: "center", gap: "10px" }}>
-                    <input type="color" value={settings.presentationBgColor || "#1a1a2e"} onChange={(e) => setSettings((prev) => ({ ...prev, presentationBgColor: e.target.value }))} style={{ width: "40px", height: "30px", border: "none", cursor: "pointer", borderRadius: "4px" }} />
-                    <span style={{ fontSize: "12px", color: theme === 'dark' ? '#8e8e8e' : '#666' }}>{settings.presentationBgColor || "#1a1a2e"}</span>
+                    <VSCodeColorPicker
+                      value={settings.presentationBgColor || "#1a1a2e"}
+                      onChange={(hex) => setSettings((prev) => ({ ...prev, presentationBgColor: hex }))}
+                      theme={theme}
+                    />
                   </div>
                 )}
               </div>
@@ -1177,8 +1223,11 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
                 </label>
                 {settings.presentationTextColor !== "white" && settings.presentationTextColor !== "black" && (
                   <div style={{ marginTop: "8px", marginLeft: "24px", display: "flex", alignItems: "center", gap: "10px" }}>
-                    <input type="color" value={settings.presentationTextColor || "#ffdd57"} onChange={(e) => setSettings((prev) => ({ ...prev, presentationTextColor: e.target.value }))} style={{ width: "40px", height: "30px", border: "none", cursor: "pointer", borderRadius: "4px" }} />
-                    <span style={{ fontSize: "12px", color: theme === 'dark' ? '#8e8e8e' : '#666' }}>{settings.presentationTextColor}</span>
+                    <VSCodeColorPicker
+                      value={settings.presentationTextColor || "#ffdd57"}
+                      onChange={(hex) => setSettings((prev) => ({ ...prev, presentationTextColor: hex }))}
+                      theme={theme}
+                    />
                   </div>
                 )}
               </div>
@@ -1186,11 +1235,11 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
 
             {/* Language Visibility for Fullscreen */}
             <SettingsCard title="Show Languages">
-              <div style={{ fontSize: '12px', color: theme === 'dark' ? '#a0a0a0' : '#555', marginBottom: '12px', lineHeight: 1.5 }}>
+              <div style={{ fontSize: '12px', color: theme === 'dark' ? '#a0a0a0' : '#555', marginBottom: '10px', lineHeight: 1.5 }}>
                 Toggle which languages are shown in the fullscreen presentation.
               </div>
-              <div style={{ marginBottom: '10px' }}>
-                <label style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px' }}>
+              <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap' }}>
+                <label style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px' }}>
                   <input
                     type="checkbox"
                     checked={settings.isTamilEnabled !== false}
@@ -1199,9 +1248,7 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
                   />
                   <span>Show Tamil</span>
                 </label>
-              </div>
-              <div>
-                <label style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px' }}>
+                <label style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px' }}>
                   <input
                     type="checkbox"
                     checked={settings.isEnglishEnabled !== false}
@@ -1210,6 +1257,38 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
                   />
                   <span>Show English</span>
                 </label>
+              </div>
+            </SettingsCard>
+
+            {/* Reference Underline Color & Transparency */}
+            <SettingsCard title="Reference Underline">
+              <div style={{ fontSize: '12px', color: theme === 'dark' ? '#a0a0a0' : '#555', marginBottom: '10px', lineHeight: 1.5 }}>
+                Customize the underline color and transparency under the scripture reference.
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: "18px", flexWrap: "wrap" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <span style={{ fontSize: "12px", fontWeight: 600, opacity: 0.85 }}>Color:</span>
+                  <VSCodeColorPicker
+                    value={settings.refUnderlineColor || "#b4b4b4"}
+                    onChange={(hex) => setSettings((prev) => ({ ...prev, refUnderlineColor: hex }))}
+                    theme={theme}
+                  />
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flex: 1, minWidth: "160px" }}>
+                  <span style={{ fontSize: "12px", fontWeight: 600, opacity: 0.85, whiteSpace: "nowrap" }}>Opacity:</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                    value={Math.round((settings.refUnderlineOpacity !== undefined ? settings.refUnderlineOpacity : 0.92) * 100)}
+                    onChange={(e) => setSettings((prev) => ({ ...prev, refUnderlineOpacity: Number(e.target.value) / 100 }))}
+                    style={{ width: "50%", maxWidth: "140px", cursor: "pointer" }}
+                  />
+                  <span style={{ fontSize: "12px", fontWeight: 700, color: theme === "dark" ? "#00ff99" : "#003399", minWidth: "36px" }}>
+                    {Math.round((settings.refUnderlineOpacity !== undefined ? settings.refUnderlineOpacity : 0.92) * 100)}%
+                  </span>
+                </div>
               </div>
             </SettingsCard>
           </div>
@@ -1282,8 +1361,11 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
                 </label>
                 {settings.lowerThirdTextColor && settings.lowerThirdTextColor !== "white" && settings.lowerThirdTextColor !== "black" && (
                   <div style={{ marginTop: "8px", marginLeft: "24px", display: "flex", alignItems: "center", gap: "10px" }}>
-                    <input type="color" value={settings.lowerThirdTextColor || "#ffdd57"} onChange={(e) => setSettings((prev) => ({ ...prev, lowerThirdTextColor: e.target.value }))} style={{ width: "40px", height: "30px", border: "none", cursor: "pointer", borderRadius: "4px" }} />
-                    <span style={{ fontSize: "12px", color: theme === 'dark' ? '#8e8e8e' : '#666' }}>{settings.lowerThirdTextColor}</span>
+                    <VSCodeColorPicker
+                      value={settings.lowerThirdTextColor || "#ffdd57"}
+                      onChange={(hex) => setSettings((prev) => ({ ...prev, lowerThirdTextColor: hex }))}
+                      theme={theme}
+                    />
                   </div>
                 )}
               </div>
@@ -1291,11 +1373,96 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
           </div>
 
           <div>
-            {/* Lower Third Background — Gallery */}
+            {/* Lower Third Background — Transparent / Color + Transparency / Image + Transparency */}
             <SettingsCard title="Lower Third Background">
-              <div style={{ fontSize: '12px', color: theme === 'dark' ? '#a0a0a0' : '#555', marginBottom: '12px', lineHeight: 1.5 }}>
-                Set a background image for the lower-third. If left blank, the background will be fully transparent.
+              <div style={{ fontSize: '12px', color: theme === 'dark' ? '#a0a0a0' : '#555', marginBottom: '10px', lineHeight: 1.5 }}>
+                Choose a transparent, semi-transparent solid color, or image background to overlay over video.
               </div>
+
+              {(() => {
+                const ltBgType = settings.lowerThirdBgType || (settings.lowerThirdBgImage ? "image" : "transparent");
+                const ltOpacity = settings.lowerThirdBgOpacity !== undefined ? Number(settings.lowerThirdBgOpacity) : 0.75;
+                const ltColor = settings.lowerThirdBgColor || "#000000";
+
+                return (
+                  <>
+                    {/* Mode Radio Options */}
+                    <div style={{ display: "flex", gap: "14px", flexWrap: "wrap", marginBottom: "12px" }}>
+                      <label style={{ cursor: "pointer", display: "flex", alignItems: "center", gap: "6px", fontSize: "13px" }}>
+                        <input
+                          type="radio"
+                          name="ltBgType"
+                          checked={ltBgType === "transparent"}
+                          onChange={() => setSettings((prev) => ({ ...prev, lowerThirdBgType: "transparent", lowerThirdBgImage: null, lowerThirdBgImageName: null }))}
+                        />
+                        <span>Transparent</span>
+                      </label>
+                      <label style={{ cursor: "pointer", display: "flex", alignItems: "center", gap: "6px", fontSize: "13px" }}>
+                        <input
+                          type="radio"
+                          name="ltBgType"
+                          checked={ltBgType === "color"}
+                          onChange={() => setSettings((prev) => ({ ...prev, lowerThirdBgType: "color", lowerThirdBgColor: prev.lowerThirdBgColor || "#000000", lowerThirdBgOpacity: prev.lowerThirdBgOpacity !== undefined ? prev.lowerThirdBgOpacity : 0.75 }))}
+                        />
+                        <span>Solid / Translucent Color</span>
+                      </label>
+                      <label style={{ cursor: "pointer", display: "flex", alignItems: "center", gap: "6px", fontSize: "13px" }}>
+                        <input
+                          type="radio"
+                          name="ltBgType"
+                          checked={ltBgType === "image"}
+                          onChange={() => setSettings((prev) => ({ ...prev, lowerThirdBgType: "image" }))}
+                        />
+                        <span>Image</span>
+                      </label>
+                    </div>
+
+                    {/* Solid Color Picker */}
+                    {ltBgType === "color" && (
+                      <div style={{ marginBottom: "12px", display: "flex", alignItems: "center", gap: "10px" }}>
+                        <span style={{ fontSize: "12px", fontWeight: 600, opacity: 0.8 }}>Color:</span>
+                        <VSCodeColorPicker
+                          value={ltColor}
+                          onChange={(hex) => setSettings((prev) => ({ ...prev, lowerThirdBgType: "color", lowerThirdBgColor: hex }))}
+                          theme={theme}
+                        />
+                      </div>
+                    )}
+
+                    {/* Transparency / Opacity Slider (for Color or Image over video) */}
+                    {(ltBgType === "color" || ltBgType === "image") && (
+                      <div style={{
+                        marginBottom: "12px",
+                        padding: "10px 12px",
+                        borderRadius: "8px",
+                        background: theme === "dark" ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.03)",
+                        border: `1px solid ${theme === "dark" ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.08)"}`,
+                      }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "6px" }}>
+                          <span style={{ fontSize: "12px", fontWeight: 600 }}>Background Opacity (Video Overlay):</span>
+                          <span style={{ fontSize: "12px", fontWeight: 700, color: theme === "dark" ? "#00ff99" : "#003399" }}>
+                            {Math.round(ltOpacity * 100)}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0"
+                          max="100"
+                          step="1"
+                          value={Math.round(ltOpacity * 100)}
+                          onChange={(e) => setSettings((prev) => ({ ...prev, lowerThirdBgOpacity: Number(e.target.value) / 100 }))}
+                          style={{ width: "50%", maxWidth: "200px", cursor: "pointer" }}
+                        />
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: "10px", opacity: 0.6, marginTop: "2px" }}>
+                          <span>0% (Fully Transparent)</span>
+                          <span>100% (Solid)</span>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+
               <div style={{ marginBottom: "8px" }}>
                 {(() => {
                   const bundledTemplates = getBundledLowerThirdWallpapers();
@@ -1305,16 +1472,16 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
                   return fullGallery.length > 0 && (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
                       {fullGallery.map((img) => {
-                        const isActive = settings.lowerThirdBgImage === img.data;
+                        const isActive = (settings.lowerThirdBgType || (settings.lowerThirdBgImage ? "image" : "transparent")) === "image" && settings.lowerThirdBgImage === img.data;
                         return (
                           <div key={img.id} style={{ position: 'relative', cursor: 'pointer' }} title={img.name}>
                             <img src={img.data} alt={img.name}
-                              onClick={() => setSettings((prev) => ({ ...prev, lowerThirdBgImage: img.data, lowerThirdBgImageName: img.name }))}
-                              style={{ width: '80px', height: '52px', objectFit: 'cover', borderRadius: '6px', border: isActive ? '2px solid #00ff99' : '2px solid transparent', display: 'block', transition: 'border-color 0.2s' }}
+                              onClick={() => setSettings((prev) => ({ ...prev, lowerThirdBgType: "image", lowerThirdBgImage: img.data, lowerThirdBgImageName: img.name }))}
+                              style={{ width: '80px', height: '52px', objectFit: 'cover', borderRadius: '6px', border: isActive ? '2px solid #00ff99' : '2px solid transparent', display: 'block', transition: 'border-color 0.2s', backgroundImage: 'linear-gradient(45deg, #555 25%, transparent 25%), linear-gradient(-45deg, #555 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #555 75%), linear-gradient(-45deg, transparent 75%, #555 75%)', backgroundSize: '12px 12px', backgroundPosition: '0 0, 0 6px, 6px -6px, -6px 0px', backgroundColor: '#333' }}
                             />
                             {isActive && (<div style={{ position: 'absolute', top: 2, left: 2, background: '#00ff99', color: '#000', fontSize: '9px', fontWeight: 700, padding: '1px 4px', borderRadius: '3px' }}>✓</div>)}
                             {!img.isDefault && (
-                              <button onClick={(e) => { e.stopPropagation(); setSettings((prev) => { const gallery = (prev.lowerThirdBgGallery || []).filter(x => x.id !== img.id); const wasActive = prev.lowerThirdBgImage === img.data; return { ...prev, lowerThirdBgGallery: gallery, lowerThirdBgImage: wasActive ? null : prev.lowerThirdBgImage, lowerThirdBgImageName: wasActive ? null : prev.lowerThirdBgImageName }; }); }}
+                              <button onClick={(e) => { e.stopPropagation(); setSettings((prev) => { const gallery = (prev.lowerThirdBgGallery || []).filter(x => x.id !== img.id); const wasActive = prev.lowerThirdBgImage === img.data; return { ...prev, lowerThirdBgGallery: gallery, lowerThirdBgImage: wasActive ? null : prev.lowerThirdBgImage, lowerThirdBgImageName: wasActive ? null : prev.lowerThirdBgImageName, lowerThirdBgType: wasActive ? "transparent" : prev.lowerThirdBgType }; }); }}
                                 style={{ position: 'absolute', top: 2, right: 2, width: '16px', height: '16px', background: 'rgba(231,76,60,0.85)', color: '#fff', border: 'none', borderRadius: '50%', cursor: 'pointer', fontSize: '10px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1, padding: 0 }}
                               >×</button>
                             )}
@@ -1328,12 +1495,12 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
                 <label style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', padding: '6px 12px', borderRadius: '6px', border: `1.5px dashed ${theme === 'dark' ? '#888' : '#666'}`, color: theme === 'dark' ? '#eee' : '#555', fontWeight: '600', transition: 'all 0.2s ease', background: theme === 'dark' ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.02)' }}>
                   + Add Custom Image
                   <input type="file" accept="image/*" multiple style={{ display: 'none' }}
-                    onChange={(e) => { const files = Array.from(e.target.files); files.forEach((file) => { const reader = new FileReader(); reader.onload = () => { const newImg = { id: Date.now() + Math.random(), name: file.name, data: reader.result }; setSettings((prev) => ({ ...prev, lowerThirdBgGallery: [...(prev.lowerThirdBgGallery || []), newImg], lowerThirdBgImage: prev.lowerThirdBgImage || reader.result, lowerThirdBgImageName: prev.lowerThirdBgImageName || file.name })); }; reader.readAsDataURL(file); }); e.target.value = ''; }}
+                    onChange={(e) => { const files = Array.from(e.target.files); files.forEach((file) => { const reader = new FileReader(); reader.onload = () => { const newImg = { id: Date.now() + Math.random(), name: file.name, data: reader.result }; setSettings((prev) => ({ ...prev, lowerThirdBgType: "image", lowerThirdBgGallery: [...(prev.lowerThirdBgGallery || []), newImg], lowerThirdBgImage: prev.lowerThirdBgImage || reader.result, lowerThirdBgImageName: prev.lowerThirdBgImageName || file.name })); }; reader.readAsDataURL(file); }); e.target.value = ''; }}
                   />
                 </label>
 
                 {/* Active Lower Third Wallpaper Preview */}
-                {settings.lowerThirdBgImage && (
+                {(settings.lowerThirdBgType === "color" || (settings.lowerThirdBgType !== "transparent" && settings.lowerThirdBgImage)) && (
                   <div style={{ marginTop: '14px' }}>
                     <div style={{
                       position: 'relative',
@@ -1341,27 +1508,40 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
                       height: '64px',
                       borderRadius: '8px',
                       overflow: 'hidden',
-                      background: theme === 'dark' ? '#141414' : '#ebebeb',
+                      backgroundImage: 'linear-gradient(45deg, #555 25%, transparent 25%), linear-gradient(-45deg, #555 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #555 75%), linear-gradient(-45deg, transparent 75%, #555 75%)',
+                      backgroundSize: '16px 16px',
+                      backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0px',
+                      backgroundColor: '#333',
                       border: `1.5px solid ${theme === 'dark' ? 'rgba(0,255,153,0.6)' : '#003399'}`,
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       boxShadow: '0 2px 8px rgba(0,0,0,0.25)',
                     }}>
-                      <img
-                        src={settings.lowerThirdBgImage}
-                        alt=""
-                        style={{
+                      {settings.lowerThirdBgType === "color" ? (
+                        <div style={{
                           width: '100%',
                           height: '100%',
-                          objectFit: 'cover',
-                          display: 'block',
-                        }}
-                      />
+                          backgroundColor: settings.lowerThirdBgColor || '#000000',
+                          opacity: settings.lowerThirdBgOpacity !== undefined ? settings.lowerThirdBgOpacity : 0.75,
+                        }} />
+                      ) : (
+                        <img
+                          src={settings.lowerThirdBgImage}
+                          alt=""
+                          style={{
+                            width: '100%',
+                            height: '100%',
+                            objectFit: 'cover',
+                            display: 'block',
+                            opacity: settings.lowerThirdBgOpacity !== undefined ? settings.lowerThirdBgOpacity : 1,
+                          }}
+                        />
+                      )}
                       <button
                         type="button"
-                        onClick={() => setSettings((prev) => ({ ...prev, lowerThirdBgImage: null, lowerThirdBgImageName: null }))}
-                        title="Remove / Clear wallpaper (Use transparent background)"
+                        onClick={() => setSettings((prev) => ({ ...prev, lowerThirdBgType: "transparent", lowerThirdBgImage: null, lowerThirdBgImageName: null }))}
+                        title="Remove / Clear background (Use transparent background)"
                         style={{
                           position: 'absolute',
                           top: 6,
@@ -1392,6 +1572,181 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
             </SettingsCard>
           </div>
         </div>
+
+      {/* TAB 4: CONNECTION (OBS Dock) */}
+      <div style={{
+        display: activeTab === "connection" ? "block" : "none",
+      }}>
+        <SettingsCard title="OBS Studio Dock Connection">
+          <div style={{ fontSize: '12px', color: theme === 'dark' ? '#a0a0a0' : '#555', marginBottom: '12px', lineHeight: 1.5 }}>
+            Share and control Bible presentation directly inside OBS Studio using a password-protected Custom Browser Dock.
+          </div>
+
+          {!obsInfo ? (
+            <div style={{ fontSize: '13px', opacity: 0.7 }}>OBS Dock server is only available in the desktop app.</div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {/* Enable toggle */}
+              <label style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 600 }}>
+                <input
+                  type="checkbox"
+                  checked={!!obsInfo.enabled}
+                  onChange={async (e) => {
+                    const next = await window.api.setObsEnabled(e.target.checked);
+                    if (next) setObsInfo(next);
+                  }}
+                  style={{ width: '16px', height: '16px' }}
+                />
+                <span>Enable OBS Dock Server (Port {obsInfo.port})</span>
+              </label>
+
+              {/* Password control */}
+              <div>
+                <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '6px', opacity: 0.85 }}>
+                  Dock Password
+                </label>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <input
+                    type={showObsPassword ? "text" : "password"}
+                    value={obsPasswordInput}
+                    onChange={(e) => setObsPasswordInput(e.target.value)}
+                    placeholder="Enter password"
+                    style={{
+                      width: '180px',
+                      padding: '7px 10px',
+                      borderRadius: '6px',
+                      fontSize: '13px',
+                      fontFamily: 'Consolas, monospace',
+                      border: theme === 'dark' ? '1px solid #444' : '1px solid #ccc',
+                      background: theme === 'dark' ? '#1a1a1a' : '#fff',
+                      color: theme === 'dark' ? '#e0e0e0' : '#222',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowObsPassword((s) => !s)}
+                    style={{
+                      padding: '7px 10px',
+                      borderRadius: '6px',
+                      border: theme === 'dark' ? '1px solid #444' : '1px solid #ccc',
+                      background: 'transparent',
+                      color: 'inherit',
+                      fontSize: '12px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {showObsPassword ? "Hide" : "Show"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!obsPasswordInput.trim()) return;
+                      const next = await window.api.setObsPassword(obsPasswordInput.trim());
+                      if (next) {
+                        setObsInfo(next);
+                        toast.success("OBS password updated");
+                      }
+                    }}
+                    style={{
+                      padding: '7px 12px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      background: theme === 'dark' ? '#00ff99' : '#003399',
+                      color: theme === 'dark' ? '#000' : '#fff',
+                      fontWeight: 700,
+                      fontSize: '12px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Save Password
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const next = await window.api.regenerateObsPassword();
+                      if (next) {
+                        setObsInfo(next);
+                        setObsPasswordInput(next.password);
+                        toast.success("New OBS password generated");
+                      }
+                    }}
+                    style={{
+                      padding: '7px 10px',
+                      borderRadius: '6px',
+                      border: theme === 'dark' ? '1px solid #444' : '1px solid #ccc',
+                      background: 'transparent',
+                      color: 'inherit',
+                      fontSize: '12px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    ↻ Regenerate
+                  </button>
+                </div>
+              </div>
+
+              {/* Safe URL */}
+              <div>
+                <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '6px', opacity: 0.85 }}>
+                  Safe OBS Dock URL (Includes Password Token)
+                </label>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <input
+                    type="text"
+                    readOnly
+                    value={obsInfo.dockUrl || ""}
+                    style={{
+                      flex: 1,
+                      minWidth: '280px',
+                      padding: '7px 10px',
+                      borderRadius: '6px',
+                      fontSize: '12px',
+                      fontFamily: 'Consolas, monospace',
+                      border: theme === 'dark' ? '1px solid #444' : '1px solid #ccc',
+                      background: theme === 'dark' ? '#121212' : '#f5f5f5',
+                      color: theme === 'dark' ? '#00ff99' : '#003399',
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(obsInfo.dockUrl || "");
+                      toast.success("Safe OBS Dock URL copied!");
+                    }}
+                    style={{
+                      padding: '7px 14px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      background: theme === 'dark' ? '#00ff99' : '#003399',
+                      color: theme === 'dark' ? '#000' : '#fff',
+                      fontWeight: 700,
+                      fontSize: '12px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Copy Safe URL
+                  </button>
+                </div>
+              </div>
+
+              {/* Setup instructions */}
+              <div style={{
+                padding: '10px 12px',
+                borderRadius: '8px',
+                background: theme === 'dark' ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.03)',
+                border: `1px solid ${theme === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)'}`,
+                fontSize: '12px',
+                lineHeight: 1.6,
+              }}>
+                <strong>How to add in OBS Studio:</strong>
+                <div>1. Open OBS → <strong>Docks</strong> → <strong>Custom Browser Docks...</strong></div>
+                <div>2. Enter Dock Name (e.g. <em>Scripture Screen</em>) and paste the <strong>Safe OBS Dock URL</strong>.</div>
+                <div>3. Click <strong>Apply</strong>. You can now search, pick Book/Chapter/Verse, navigate, and close presentation from inside OBS.</div>
+              </div>
+            </div>
+          )}
+        </SettingsCard>
+      </div>
 
       {/* ── Admin Edit Update Message Modal ── */}
       {isAuthorizedAdmin && showEditUpdateModal && (

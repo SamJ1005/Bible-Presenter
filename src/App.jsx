@@ -26,6 +26,40 @@ import BibleMaintenance from "./components/BibleMaintenance";
 import UpdateNotificationModal from "./components/UpdateNotificationModal";
 import { isMaintenanceAllowed } from "./utils/maintenanceAuth";
 
+const CLOUDINARY_CLOUD_NAME = "dojyn0gux";
+const CLOUDINARY_UPLOAD_PRESET = "bible_app";
+
+const getCleanImagePublicId = (fileName) => {
+  if (!fileName) return "image";
+  return fileName
+    .replace(/\.[^/.]+$/, "")
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, "_");
+};
+
+const checkCloudinaryImageExists = async (publicId, fileName) => {
+  if (!publicId) return null;
+  const ext = (fileName || "").split(".").pop();
+  const testUrls = [
+    `https://res.cloudinary.com/${CLOUDINARY_CLOUD_NAME}/image/upload/${publicId}`,
+  ];
+  if (ext) {
+    testUrls.push(`https://res.cloudinary.com/${CLOUDINARY_CLOUD_NAME}/image/upload/${publicId}.${ext}`);
+  }
+
+  for (const testUrl of testUrls) {
+    try {
+      const res = await fetch(testUrl, { method: "HEAD" });
+      if (res.ok) {
+        return testUrl;
+      }
+    } catch {
+      // ignore network errors and check next candidate
+    }
+  }
+  return null;
+};
+
 export default function App() {
   const [updateInfo, setUpdateInfo] = useState(null);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
@@ -60,6 +94,25 @@ export default function App() {
     const timer = setTimeout(checkUpdates, 2500);
     return () => clearTimeout(timer);
   }, []);
+
+  // Disable Ctrl+A across the app except inside text inputs / editable fields (e.g. search bar)
+  useEffect(() => {
+    const handleSelectAllGuard = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+        const el = document.activeElement;
+        const isEditable =
+          el &&
+          (el.tagName === "INPUT" ||
+            el.tagName === "TEXTAREA" ||
+            el.isContentEditable);
+        if (!isEditable) {
+          e.preventDefault();
+        }
+      }
+    };
+    window.addEventListener("keydown", handleSelectAllGuard, true);
+    return () => window.removeEventListener("keydown", handleSelectAllGuard, true);
+  }, []);
   
   const [settings, setSettings] = useState(() => {
     const loaded = loadMemory("settings", {
@@ -67,6 +120,13 @@ export default function App() {
       presentationSolidColor: "#000000",
       presentationBgImage: null,
       lowerThirdBgImage: null,
+      lowerThirdBgType: "transparent",
+      lowerThirdBgColor: "#000000",
+      lowerThirdBgOpacity: 0.75,
+      watermarkOpacity: 1,
+      enableTransition: true,
+      refUnderlineColor: "#b4b4b4",
+      refUnderlineOpacity: 0.92,
       showFullscreenWindow: true,
       showLowerThirdWindow: false,
       tamilFontOffset: 0,
@@ -75,6 +135,7 @@ export default function App() {
       isTamilEnabled: true,
       isEnglishEnabled: true,
       preferredDisplayId: 'auto',
+      presentationAspectRatio: '16:9',
     });
     // Clean up removed legacy templates
     if (loaded && typeof loaded.lowerThirdBgImage === 'string' && loaded.lowerThirdBgImage.startsWith('templates/lt ')) {
@@ -474,10 +535,27 @@ export default function App() {
                   let newUrl = cloudItem.url;
                   let newLocalUrl = localMatch?.localUrl || cloudItem.localUrl || null;
                   let newPath = localMatch?.path || cloudItem.path || null;
+                  let cloudUrl = cloudItem.imageUrl;
+
+                  // If imageUrl is missing or invalid, check Cloudinary by image name
+                  if (!cloudUrl || !cloudUrl.startsWith('https://res.cloudinary.com')) {
+                    if (newUrl && newUrl.startsWith('https://res.cloudinary.com')) {
+                      cloudUrl = newUrl;
+                    } else if (cloudItem.name) {
+                      const publicId = getCleanImagePublicId(cloudItem.name);
+                      const foundUrl = await checkCloudinaryImageExists(publicId, cloudItem.name);
+                      if (foundUrl) {
+                        cloudUrl = foundUrl;
+                        newUrl = foundUrl;
+                      }
+                    }
+                  }
                   
                   // If cloud URL is invalid/local-only, preserve working local file URL from localMatch or path
                   if (!newUrl || newUrl === '[offline-or-failed-upload]' || newUrl === '[local-file]' || newUrl === '[local-only]') {
-                    if (localMatch?.url && !localMatch.url.startsWith('[')) {
+                    if (cloudUrl && cloudUrl.startsWith('https://res.cloudinary.com')) {
+                      newUrl = cloudUrl;
+                    } else if (localMatch?.url && !localMatch.url.startsWith('[')) {
                       newUrl = localMatch.url;
                     } else if (newLocalUrl) {
                       newUrl = newLocalUrl;
@@ -487,13 +565,13 @@ export default function App() {
                   }
                   
                   // If we have an imageUrl from Cloudinary/Firebase but no localUrl or the localUrl is missing, download it
-                  if (cloudItem.imageUrl && (cloudItem.imageUrl.startsWith('https://firebasestorage') || cloudItem.imageUrl.startsWith('https://res.cloudinary.com'))) {
+                  if (cloudUrl && (cloudUrl.startsWith('https://firebasestorage') || cloudUrl.startsWith('https://res.cloudinary.com'))) {
                      // Check if local image actually exists or if we need to cache it now
-                     if (!newLocalUrl || newLocalUrl === '[uploading]') {
+                     if (!newLocalUrl || newLocalUrl === '[uploading]' || newLocalUrl === '[local-only]' || newLocalUrl.startsWith('[')) {
                          try {
                              if (window.api && window.api.downloadMediaFile) {
-                                 // We use the ID to ensure somewhat unique filename caching
-                                 newLocalUrl = await window.api.downloadMediaFile(cloudItem.imageUrl, `sync_${cloudItem.id}`);
+                                 const cleanName = (cloudItem.name || 'image').replace(/[^a-zA-Z0-9.\-_]/g, '_');
+                                 newLocalUrl = await window.api.downloadMediaFile(cloudUrl, `sync_${cleanName}`);
                              }
                          } catch (e) {
                              console.error("Failed to download remote file during sync:", e);
@@ -504,6 +582,7 @@ export default function App() {
                   return { 
                     ...cloudItem, 
                     url: newUrl, // Preserve fallback url if needed
+                    imageUrl: cloudUrl || cloudItem.imageUrl || (newUrl?.startsWith('http') ? newUrl : null),
                     localUrl: newLocalUrl, // The actual offline path
                     path: newPath,
                     localPreview: localMatch ? (localMatch.localPreview || newLocalUrl) : newLocalUrl
@@ -900,11 +979,14 @@ export default function App() {
     if (window.api.openPresentation) {
       await window.api.openPresentation();
     }
-    // Send null payload after a short delay to ensure the window is ready
+    // Send blank payload with current background settings (allows background image)
     setTimeout(() => {
-      window.electron.sendPresentation?.(null);
+      window.electron.sendPresentation?.({
+        isBlank: true,
+        ...settings,
+      });
     }, 150);
-  }, []);
+  }, [settings]);
 
   const handleClosePresentation = useCallback(() => {
     setIsBlankMode(false);
@@ -1178,15 +1260,19 @@ export default function App() {
 
     // Check size limit for images (Cloudinary image limit is 10 MB)
     const isOverCloudLimit = fileObj.size > 10 * 1024 * 1024;
+    const initialLocalUrl = immediateLocalUrl || (fileObj.path ? `local-file:///${fileObj.path.replace(/\\/g, '/')}` : (fileObj instanceof Blob ? URL.createObjectURL(fileObj) : null));
+
     if (isOverCloudLimit) {
-      const objUrl = immediateLocalUrl || (fileObj instanceof Blob ? URL.createObjectURL(fileObj) : `file:///${(fileObj.path || '').replace(/\\/g, '/')}`);
+      const objUrl = initialLocalUrl || (fileObj instanceof Blob ? URL.createObjectURL(fileObj) : `file:///${(fileObj.path || '').replace(/\\/g, '/')}`);
       const newItem = {
         id: newItemId,
         type: 'file',
         name: fileObj.name,
-        fileType: fileObj.type,
+        fileType: fileObj.type || 'image/png',
         url: objUrl,
-        localUrl: immediateLocalUrl || objUrl,
+        localUrl: initialLocalUrl || objUrl,
+        localPreview: initialLocalUrl || objUrl,
+        path: fileObj.path || null,
         isLocalOnly: true,
         cloudUploadStatus: 'local-only',
       };
@@ -1207,165 +1293,107 @@ export default function App() {
       return newItemId;
     }
 
-    // If fileObj has a native disk path (e.g. copied from File Explorer, OneDrive, desktop, or Electron clipboard)
-    if (fileObj.path) {
-      const objUrl = immediateLocalUrl || `local-file:///${fileObj.path.replace(/\\/g, '/')}`;
-      const newItem = {
-        id: newItemId,
-        type: 'file',
-        name: fileObj.name,
-        fileType: fileObj.type || 'image/png',
-        url: objUrl,
-        localUrl: objUrl,
-        localPreview: objUrl,
-        path: fileObj.path,
-        isLocalOnly: true,
-        cloudUploadStatus: 'local-only',
-      };
+    // Add item immediately to prelist with local URL so playback/preview works with zero lag
+    const newItem = {
+      id: newItemId,
+      type: 'file',
+      name: fileObj.name,
+      fileType: fileObj.type || 'image/png',
+      url: initialLocalUrl || '[uploading]',
+      localUrl: initialLocalUrl,
+      localPreview: initialLocalUrl,
+      path: fileObj.path || null,
+      cloudUploadStatus: isGuest ? 'local-only' : 'pending',
+    };
 
-      setPrelistedItems((prev) => {
-        if (insertAfterId) {
-          const idx = prev.findIndex((item) => item.id === insertAfterId);
-          if (idx !== -1) {
-            const newArr = [...prev];
-            newArr.splice(idx + 1, 0, newItem);
-            return newArr;
-          }
+    setPrelistedItems((prev) => {
+      if (insertAfterId) {
+        const idx = prev.findIndex((item) => item.id === insertAfterId);
+        if (idx !== -1) {
+          const newArr = [...prev];
+          newArr.splice(idx + 1, 0, newItem);
+          return newArr;
         }
-        return [...prev, newItem];
-      });
+      }
+      return [...prev, newItem];
+    });
 
-      toast.success(`Added "${fileObj.name}"`);
+    if (isGuest) {
+      toast.success(`Added "${fileObj.name}" (Local only)`);
       return newItemId;
     }
 
-    const reader = new FileReader();
-
-    reader.onload = (e) => {
-      // Generate strict initial Item
-      const newItem = {
-        id: newItemId,
-        type: 'file',
-        name: fileObj.name,
-        fileType: fileObj.type,
-        url: '[uploading]', // Temporary state
-        localUrl: immediateLocalUrl, // Available immediately!
-        localPreview: immediateLocalUrl ? null : e.target.result, // Only use small base64 if no local file path
-        cloudUploadStatus: 'pending'
-        // STRICT REQUIREMENT: No local paths stored
-      };
-
-      setPrelistedItems((prev) => {
-        // Insert below active item if provided
-        if (insertAfterId) {
-          const idx = prev.findIndex((item) => item.id === insertAfterId);
-          if (idx !== -1) {
-            const newArr = [...prev];
-            newArr.splice(idx + 1, 0, newItem);
-            return newArr;
-          }
-        }
-        // Fallback: append to end
-        return [...prev, newItem];
-      });
-
-      // For guests: item is already added with localPreview (base64) — no cloud upload
-      if (isGuest) {
-        // Mark as local-only so it's clear no cloud sync will happen
-        updateQueueItem(newItemId, { url: immediateLocalUrl || '[local-only]', cloudUploadStatus: 'local-only' });
-        return;
-      }
-
+    // Cloudinary Sync: Fetch image by its name. If already available in Cloudinary, don't duplicate; else push the image.
+    (async () => {
       try {
-        const cloudName = "dojyn0gux"; // User's Cloud Name
-        const uploadPreset = "bible_app"; // From user input
-        
-        const url = `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`;
-        
+        const publicId = getCleanImagePublicId(fileObj.name);
+        const existingCloudUrl = await checkCloudinaryImageExists(publicId, fileObj.name);
+
+        if (existingCloudUrl) {
+          let localUrl = initialLocalUrl;
+          if (!localUrl && window.api && window.api.downloadMediaFile) {
+            const cleanFileName = fileObj.name.replace(/[^a-zA-Z0-9.\-_]/g, '_');
+            localUrl = await window.api.downloadMediaFile(existingCloudUrl, `${newItemId}_${cleanFileName}`);
+          }
+
+          updateQueueItem(newItemId, {
+            url: existingCloudUrl,
+            imageUrl: existingCloudUrl,
+            localUrl: localUrl || existingCloudUrl,
+            cloudUploadStatus: 'success',
+          });
+          toast.success(`Synced "${fileObj.name}" (reused Cloudinary image)`);
+          return;
+        }
+
+        // Image not in Cloudinary: push / upload image
+        const url = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`;
         const formData = new FormData();
         formData.append("file", fileObj);
-        formData.append("upload_preset", uploadPreset);
-        
-        // Optional: you can add a public_id if you want to cleanly name them in Cloudinary
-        // formData.append("public_id", `playlistImages/${newItemId}_${fileObj.name.replace(/[^a-zA-Z0-9.\-_]/g, '_')}`);
-        
-        fetch(url, {
+        formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
+        formData.append("public_id", publicId);
+
+        const response = await fetch(url, {
           method: "POST",
-          body: formData
-        })
-        .then(response => response.json())
-        .then(async (data) => {
-          if (data.secure_url) {
-            const downloadURL = data.secure_url;
-            
-            // Cache locally immediately to ensure offline support on this device
-            let newLocalUrl = immediateLocalUrl;
-            if (!newLocalUrl && window.api && window.api.downloadMediaFile) {
-                // Determine a clean name for local caching
-                const cleanName = fileObj.name.replace(/[^a-zA-Z0-9.\-_]/g, '_');
-                newLocalUrl = await window.api.downloadMediaFile(downloadURL, `${newItemId}_${cleanName}`);
-            }
-            
-            // Set real Cloudinary URL to `imageUrl`
-            updateQueueItem(newItemId, { 
-               url: downloadURL, 
-               imageUrl: downloadURL, 
-               localUrl: newLocalUrl, 
-               cloudUploadStatus: 'success' 
-            });
-          } else {
-            console.error("Cloudinary upload failed:", data.error?.message || data);
-            updateQueueItem(newItemId, { cloudUploadStatus: 'error', url: immediateLocalUrl || '[upload-failed]', imageUrl: '[upload-failed]' });
-            toast.error(`Cloud sync failed for ${fileObj.name}. (Local presentation works)`);
-          }
-        })
-        .catch(err => {
-          console.error("Cloudinary upload request failed:", err);
-          updateQueueItem(newItemId, { cloudUploadStatus: 'error', url: immediateLocalUrl || '[upload-failed]', imageUrl: '[upload-failed]' });
-          toast.error(`Cloud sync failed for ${fileObj.name}. (Local presentation works)`);
+          body: formData,
         });
+        const data = await response.json();
+
+        if (data.secure_url) {
+          const downloadURL = data.secure_url;
+          let newLocalUrl = initialLocalUrl;
+          if (!newLocalUrl && window.api && window.api.downloadMediaFile) {
+            const cleanFileName = fileObj.name.replace(/[^a-zA-Z0-9.\-_]/g, '_');
+            newLocalUrl = await window.api.downloadMediaFile(downloadURL, `${newItemId}_${cleanFileName}`);
+          }
+
+          updateQueueItem(newItemId, {
+            url: downloadURL,
+            imageUrl: downloadURL,
+            localUrl: newLocalUrl || downloadURL,
+            cloudUploadStatus: 'success',
+          });
+          toast.success(`Synced "${fileObj.name}"`);
+        } else {
+          console.warn("Can't upload large file:", fileObj?.name || "");
+          updateQueueItem(newItemId, {
+            cloudUploadStatus: 'error',
+            url: initialLocalUrl || '[upload-failed]',
+            imageUrl: '[upload-failed]',
+          });
+          toast.error(`Can't upload large file "${fileObj.name}" (saved locally)`);
+        }
       } catch (err) {
-        console.error("Error setting up upload:", err);
-        updateQueueItem(newItemId, { cloudUploadStatus: 'error', url: immediateLocalUrl || '[upload-failed]', imageUrl: '[upload-failed]' });
-      }
-    };
-
-    reader.onerror = (err) => {
-      console.warn("FileReader encountered an issue, falling back to object URL:", err);
-      try {
-        const fallbackUrl = URL.createObjectURL(fileObj);
-        const fallbackItem = {
-          id: newItemId,
-          type: 'file',
-          name: fileObj.name,
-          fileType: fileObj.type || 'image/png',
-          url: fallbackUrl,
-          localUrl: fallbackUrl,
-          localPreview: fallbackUrl,
-          isLocalOnly: true,
-          cloudUploadStatus: 'local-only',
-        };
-        setPrelistedItems((prev) => {
-          if (insertAfterId) {
-            const idx = prev.findIndex((item) => item.id === insertAfterId);
-            if (idx !== -1) {
-              const newArr = [...prev];
-              newArr.splice(idx + 1, 0, fallbackItem);
-              return newArr;
-            }
-          }
-          return [...prev, fallbackItem];
+        console.warn("Can't upload large file:", fileObj?.name || "");
+        updateQueueItem(newItemId, {
+          cloudUploadStatus: 'error',
+          url: initialLocalUrl || '[upload-failed]',
+          imageUrl: '[upload-failed]',
         });
-        toast.success(`Added "${fileObj.name}"`);
-      } catch (fallbackErr) {
-        console.error("Failed to read file and object URL fallback failed:", fallbackErr);
-        toast.error(`Could not read file "${fileObj.name}"`);
+        toast.error(`Can't upload large file "${fileObj.name}" (saved locally)`);
       }
-    };
+    })();
 
-    if (fileObj) {
-      reader.readAsDataURL(fileObj);
-    }
     return newItemId;
   }, [user, updateQueueItem]);
 
@@ -1378,7 +1406,7 @@ export default function App() {
   }, [handleSearch, addToQueue]);
 
 
-  // Register IPC listeners for keyboard shortcuts
+  // Register IPC listeners for keyboard shortcuts & OBS Dock actions
   useEffect(() => {
     const cleanupNext = window.api?.onNavigateNext?.(handleNext);
     const cleanupPrev = window.api?.onNavigatePrev?.(handlePrev);
@@ -1388,6 +1416,73 @@ export default function App() {
       cleanupPrev?.();
     };
   }, [handleNext, handlePrev]);
+
+  // Sync Bible state to OBS Dock server
+  const obsChapterCount = chapterCountForSelectedBook();
+  const obsVerseCount = verseCountForSelectedChapter();
+  useEffect(() => {
+    if (!window.api?.updateObsState) return;
+    window.api.updateObsState({
+      booksList,
+      selectedBook,
+      selectedChapter,
+      selectedVerse,
+      chapterCount: obsChapterCount,
+      verseCount: obsVerseCount,
+    });
+  }, [booksList, selectedBook, selectedChapter, selectedVerse, obsChapterCount, obsVerseCount]);
+
+  // Handle commands coming from OBS Dock
+  useEffect(() => {
+    if (!window.api?.onObsAction) return;
+    const cleanupObs = window.api.onObsAction((action) => {
+      if (!action || !action.type) return;
+      if (action.type === "selectBook" && action.book) {
+        setSelectedBook(action.book);
+      } else if (action.type === "selectChapter" && action.chapter) {
+        setSelectedChapter(Number(action.chapter));
+      } else if (action.type === "selectVerse" && action.verse) {
+        const v = Number(action.verse);
+        setIsBlankMode(false);
+        setSelectedVerse(v);
+        addToRecent(selectedBook, selectedChapter, v);
+        resetFontOffsets?.();
+        sendToPresentation({
+          selectedBook,
+          selectedChapter,
+          selectedVerse: v,
+          settings: zeroedSettings ? zeroedSettings(settings) : settings,
+        });
+      } else if (action.type === "search" && action.query) {
+        setIsBlankMode(false);
+        setSearch(action.query);
+        handleSearch(null, action.query);
+      } else if (action.type === "prevVerse") {
+        handlePrev();
+      } else if (action.type === "nextVerse") {
+        handleNext();
+      } else if (action.type === "closePresentation") {
+        handleClosePresentation();
+      }
+    });
+    return () => cleanupObs?.();
+  }, [
+    selectedBook,
+    selectedChapter,
+    settings,
+    zeroedSettings,
+    resetFontOffsets,
+    sendToPresentation,
+    handleSearch,
+    handlePrev,
+    handleNext,
+    handleClosePresentation,
+    setSelectedBook,
+    setSelectedChapter,
+    setSelectedVerse,
+    setSearch,
+    addToRecent,
+  ]);
 
   return (
     <div
@@ -1513,7 +1608,6 @@ export default function App() {
                     borderRadius: "6px",
                     background: theme === "dark" ? "#121212" : "#f8f8f8",
                     border: theme === "dark" ? "1px solid #444" : "1px solid #ccc",
-                    overflow: "hidden",
                     boxSizing: "border-box",
                     flexShrink: 0,
                   }}
@@ -1681,6 +1775,7 @@ export default function App() {
                   selectedChapter={selectedChapter}
                   sendToPresentation={sendToPresentation}
                   settings={settings}
+          setSettings={setSettings}
                   resetFontOffsets={resetFontOffsets}
                   zeroedSettings={zeroedSettings}
                 />
@@ -1735,6 +1830,7 @@ export default function App() {
                   sendToPresentation={sendToPresentation}
                   verseTableRef={verseTableRef}
                   settings={settings}
+          setSettings={setSettings}
                   resetFontOffsets={resetFontOffsets}
                   zeroedSettings={zeroedSettings}
                   getTamilVerse={getTamilVerse}
@@ -1777,6 +1873,7 @@ export default function App() {
           getTamilVerse={getTamilVerse}
           getEnglishVerse={getEnglishVerse}
           settings={settings}
+          setSettings={setSettings}
           removeFromQueue={removeFromQueue}
           clearQueue={clearQueue}
           updateQueueItem={updateQueueItem}

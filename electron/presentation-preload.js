@@ -2,6 +2,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("presentationAPI", {
+  isPackaged: !process.defaultApp,
   close: () => ipcRenderer.send("close-presentation"),
   nextVerse: () => ipcRenderer.send("presentation-next-verse"),
   previousVerse: () => ipcRenderer.send("presentation-prev-verse"),

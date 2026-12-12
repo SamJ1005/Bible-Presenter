@@ -22,25 +22,50 @@ export default function BookList({ booksList = [], selectedBook, setSelectedBook
       <div style={{ flex: 1, minHeight: 0, border: "1px solid #aaa", borderRadius: "6px", overflow: "hidden", display: "flex", flexDirection: "column" }}>
         
         <div ref={bookScrollRef} style={{ flex: 1, minHeight: 0, overflowY: "auto", position: "relative", background: theme === "dark" ? "#0f0e0eff" : "#eee" }}>
-          {booksList.map((book) => (
-            <div
-              className={`book-item ${book === selectedBook ? "selected" : ""}`}
-              key={book}
-              onClick={() => {
-                setSelectedBook(book);
-              }}
-              style={{
-                padding: "4px",
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                background: book === selectedBook ? (theme === "dark" ? "#3acc9298" : "#c0d5ffff") : "transparent",
-              }}
-            >
-              {book}
-            </div>
-          ))}
+          {booksList.map((book, idx) => {
+            const isSelected = book === selectedBook;
+            const isTabStop = isSelected || (!booksList.includes(selectedBook) && idx === 0);
+            return (
+              <div
+                className={`book-item ${isSelected ? "selected" : ""}`}
+                key={book}
+                tabIndex={isTabStop ? 0 : -1}
+                role="button"
+                aria-pressed={isSelected}
+                onClick={() => {
+                  setSelectedBook(book);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setSelectedBook(book);
+                  } else if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const nextIdx = Math.min(booksList.length - 1, idx + 1);
+                    setSelectedBook(booksList[nextIdx]);
+                    e.currentTarget.nextElementSibling?.focus();
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const prevIdx = Math.max(0, idx - 1);
+                    setSelectedBook(booksList[prevIdx]);
+                    e.currentTarget.previousElementSibling?.focus();
+                  }
+                }}
+                style={{
+                  padding: "4px",
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  background: isSelected ? (theme === "dark" ? "#3acc9298" : "#c0d5ffff") : "transparent",
+                }}
+              >
+                {book}
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>

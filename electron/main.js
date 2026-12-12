@@ -5,6 +5,8 @@ const fs = require("fs");
 const { Readable } = require("stream");
 const { pathToFileURL } = require("url");
 const bibleKJV = require("./assets/bible/kjv.json");
+const { createObsServer } = require("./obs-server");
+let obsServer = null;
 
 // Register custom privileged schemes before app is ready for zero-copy video streaming and byte-range seeking
 protocol.registerSchemesAsPrivileged([
@@ -141,6 +143,8 @@ function createPresentationWindow(type = 'fullscreen', startFile = "presentation
     frame: false,
     show: false,
     transparent: true,
+    focusable: !isLowerThird,
+    alwaysOnTop: isLowerThird,
     backgroundThrottling: false,
     webPreferences: {
       preload: path.join(__dirname, "presentation-preload.js"),
@@ -155,6 +159,7 @@ function createPresentationWindow(type = 'fullscreen', startFile = "presentation
   win.setIcon(iconPath);
 
   if (isLowerThird) {
+    win.setIgnoreMouseEvents(true);
     lowerThirdWin = win;
     currentPresentationFile.lowerThird = startFile;
   } else {
@@ -162,7 +167,14 @@ function createPresentationWindow(type = 'fullscreen', startFile = "presentation
     currentPresentationFile.fullscreen = startFile;
   }
 
-  win.loadFile(path.join(__dirname, startFile));
+  const isPrimary = targetDisplay.id === primary.id;
+
+  win.loadFile(path.join(__dirname, startFile), {
+    query: {
+      isPackaged: app.isPackaged ? "1" : "0",
+      isPrimary: isPrimary ? "1" : "0",
+    },
+  });
   console.log(`[MAIN] Created ${type} window, loading:`, startFile);
 
   win.webContents.once("dom-ready", () => {
@@ -202,18 +214,23 @@ function sendDisplayVerse(win, payload, presentationLayout) {
     showExitControl: isPrimary,
     isPrimaryDisplay: isPrimary,
     isSecondaryDisplay: !isPrimary,
+    isPackaged: app.isPackaged,
   });
 }
 
 /* ------------ IPC ------------ */
 ipcMain.handle("open-blank-presentation", () => {
-  currentPresentationPayload = { isBlank: true };
+  const blankPayload = {
+    ...(currentPresentationPayload || {}),
+    isBlank: true,
+  };
+  currentPresentationPayload = blankPayload;
   if (presentationWin && !presentationWin.isDestroyed()) {
-    sendDisplayVerse(presentationWin, { isBlank: true }, 'fullscreen');
+    sendDisplayVerse(presentationWin, blankPayload, 'fullscreen');
   } else {
-    const win = createPresentationWindow('fullscreen');
+    const win = createPresentationWindow('fullscreen', "presentation.html");
     win.webContents.once("dom-ready", () => {
-      setTimeout(() => sendDisplayVerse(win, { isBlank: true }, 'fullscreen'), 100);
+      setTimeout(() => sendDisplayVerse(win, blankPayload, 'fullscreen'), 100);
     });
   }
   return true;
@@ -239,7 +256,14 @@ ipcMain.on("send-presentation", (_, payload) => {
     
     if (currentPresentationFile.fullscreen !== targetFile) {
       currentPresentationFile.fullscreen = targetFile;
-      fsWin.loadFile(path.join(__dirname, targetFile));
+      const primary = screen.getPrimaryDisplay();
+      const fsDisplay = screen.getDisplayMatching(fsWin.getBounds());
+      fsWin.loadFile(path.join(__dirname, targetFile), {
+        query: {
+          isPackaged: app.isPackaged ? "1" : "0",
+          isPrimary: (fsDisplay.id === primary.id) ? "1" : "0",
+        },
+      });
       fsWin.webContents.once("dom-ready", () => {
         setTimeout(() => {
           if (fsWin && !fsWin.isDestroyed()) {
@@ -269,7 +293,14 @@ ipcMain.on("send-presentation", (_, payload) => {
 
     if (currentPresentationFile.lowerThird !== targetFile) {
       currentPresentationFile.lowerThird = targetFile;
-      ltWin.loadFile(path.join(__dirname, targetFile));
+      const primary = screen.getPrimaryDisplay();
+      const ltDisplay = screen.getDisplayMatching(ltWin.getBounds());
+      ltWin.loadFile(path.join(__dirname, targetFile), {
+        query: {
+          isPackaged: app.isPackaged ? "1" : "0",
+          isPrimary: (ltDisplay.id === primary.id) ? "1" : "0",
+        },
+      });
       ltWin.webContents.once("dom-ready", () => {
         setTimeout(() => {
           if (ltWin && !ltWin.isDestroyed()) {
@@ -408,7 +439,8 @@ ipcMain.handle("download-media-file", async (_, fileUrl, uniqueId) => {
     const response = await fetch(fileUrl);
     
     if (!response.ok) {
-        throw new Error(`Failed to fetch ${fileUrl}: ${response.statusText}`);
+        console.warn("[MAIN] Can't upload/fetch large file:", fileName);
+        return null;
     }
     
     const buffer = await response.buffer();
@@ -416,7 +448,7 @@ ipcMain.handle("download-media-file", async (_, fileUrl, uniqueId) => {
     
     return `local-media://${fileName}`;
   } catch (err) {
-    console.error("Failed to download media file:", err);
+    console.warn("[MAIN] Can't upload/fetch large file");
     return null;
   }
 });
@@ -883,11 +915,30 @@ app.whenReady().then(() => {
 
   createMainWindow();
 
-  screen.on("display-added", () => { });
-  screen.on("display-removed", () => { });
+  // Start local OBS Dock HTTP+SSE server
+  obsServer = createObsServer({ app, getMainWin: () => mainWin });
+  obsServer.start();
+
+  ipcMain.handle("obs-get-info", () => (obsServer ? obsServer.getInfo() : null));
+  ipcMain.handle("obs-set-enabled", (_, enabled) => (obsServer ? obsServer.setEnabled(enabled) : null));
+  ipcMain.handle("obs-set-password", (_, pw) => (obsServer ? obsServer.setPassword(pw) : null));
+  ipcMain.handle("obs-regenerate-password", () => (obsServer ? obsServer.regeneratePassword() : null));
+  ipcMain.on("obs-update-state", (_, state) => {
+    if (obsServer) obsServer.updateState(state);
+  });
+
+  const notifyDisplaysChanged = () => {
+    if (mainWin && !mainWin.isDestroyed()) {
+      mainWin.webContents.send("displays-changed");
+    }
+  };
+  screen.on("display-added", notifyDisplaysChanged);
+  screen.on("display-removed", notifyDisplaysChanged);
+  screen.on("display-metrics-changed", notifyDisplaysChanged);
 });
 
 app.on("window-all-closed", () => {
+  if (obsServer) obsServer.stop();
   if (process.platform !== "darwin") app.quit();
 });
 

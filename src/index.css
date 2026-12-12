@@ -4,6 +4,17 @@ body {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+button, input, select, textarea {
+    font-family: inherit;
+}
+
+input, textarea, [contenteditable="true"], .search-input {
+    user-select: text;
+    -webkit-user-select: text;
 }
 
 /* -------------------------------
@@ -57,19 +68,64 @@ footer {
     outline: none;
 }
 
-/* Remove ugly default blue outline (Chrome/Edge) */
+/* High-visibility keyboard focus highlight (Tab-only control) */
 *:focus-visible {
-    outline: 1px solid var(--focus-color);
-    outline-offset: 1px;
-    box-shadow: 0 0 4px var(--focus-color);
+    outline: 2px solid var(--focus-color, #1a73e8) !important;
+    outline-offset: 2px !important;
+    box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.28) !important;
 }
 
-button:focus, button:focus-visible {
-    outline: none !important;
+html.dark *:focus-visible {
+    outline: 2px solid var(--focus-color, #00ff99) !important;
+    outline-offset: 2px !important;
+    box-shadow: 0 0 0 3px rgba(0, 255, 153, 0.28) !important;
 }
 
-button:focus-visible {
-    box-shadow: 0 0 0 2px var(--focus-color, #00ff99) !important;
+button:focus-visible,
+[role="button"]:focus-visible,
+[role="switch"]:focus-visible,
+a:focus-visible,
+select:focus-visible,
+input:focus-visible {
+    outline: 2px solid var(--focus-color, #1a73e8) !important;
+    outline-offset: 0px !important;
+    box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.3) !important;
+    position: relative;
+    z-index: 5;
+}
+
+html.dark button:focus-visible,
+html.dark [role="button"]:focus-visible,
+html.dark [role="switch"]:focus-visible,
+html.dark a:focus-visible,
+html.dark select:focus-visible,
+html.dark input:focus-visible {
+    outline: 2px solid var(--focus-color, #00ff99) !important;
+    outline-offset: 0px !important;
+    box-shadow: 0 0 0 3px rgba(0, 255, 153, 0.32) !important;
+    position: relative;
+    z-index: 5;
+}
+
+/* Inset focus ring for scrollable list items so it never clips */
+.book-item:focus-visible,
+.chapter-item:focus-visible,
+.verse-item:focus-visible,
+.recent-item:focus-visible,
+.chapter-table-row:focus-visible {
+    outline: 2px solid var(--focus-color, #1a73e8) !important;
+    outline-offset: -2px !important;
+    box-shadow: inset 0 0 0 2px var(--focus-color, #1a73e8) !important;
+}
+
+html.dark .book-item:focus-visible,
+html.dark .chapter-item:focus-visible,
+html.dark .verse-item:focus-visible,
+html.dark .recent-item:focus-visible,
+html.dark .chapter-table-row:focus-visible {
+    outline: 2px solid var(--focus-color, #00ff99) !important;
+    outline-offset: -2px !important;
+    box-shadow: inset 0 0 0 2px var(--focus-color, #00ff99) !important;
 }
 /* Base search container style (Light Mode default) */
 .search-container {
@@ -104,6 +160,12 @@ html.dark .search-container:focus-within {
     src: url("/fonts/static/NotoSansTamil-SemiBold.ttf") format("truetype");
     font-weight: normal;
     font-style: normal;
+}
+
+.verse-rich-text b,
+.verse-rich-text strong {
+    font-weight: 900 !important;
+    -webkit-text-stroke: 0.032em currentColor;
 }
 
 /* GLOBAL SCROLLBAR STYLE */

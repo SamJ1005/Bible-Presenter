@@ -6,6 +6,11 @@ contextBridge.exposeInMainWorld("electron", {
   sendPresentation: (payload) => ipcRenderer.send("send-presentation", payload),
   getPresentationStatus: () => ipcRenderer.invoke("get-presentation-status"),
   getDisplays: () => ipcRenderer.invoke("get-displays"),
+  onDisplaysChanged: (cb) => {
+    const listener = () => cb && cb();
+    ipcRenderer.on("displays-changed", listener);
+    return () => ipcRenderer.removeListener("displays-changed", listener);
+  },
   setPreferredDisplay: (id) => ipcRenderer.send("set-preferred-display", id),
   saveMediaFile: (path) => ipcRenderer.invoke("save-media-file", path),
   downloadMediaFile: (url, uniqueId) => ipcRenderer.invoke("download-media-file", url, uniqueId),
@@ -36,12 +41,29 @@ contextBridge.exposeInMainWorld("api", {
   // Close presentation window
   closePresentation: () => ipcRenderer.send("close-presentation"),
   getDisplays: () => ipcRenderer.invoke("get-displays"),
+  onDisplaysChanged: (cb) => {
+    const listener = () => cb && cb();
+    ipcRenderer.on("displays-changed", listener);
+    return () => ipcRenderer.removeListener("displays-changed", listener);
+  },
   setPreferredDisplay: (id) => ipcRenderer.send("set-preferred-display", id),
   saveMediaFile: (path) => ipcRenderer.invoke("save-media-file", path),
   downloadMediaFile: (url, uniqueId) => ipcRenderer.invoke("download-media-file", url, uniqueId),
   readClipboardMedia: () => ipcRenderer.invoke("read-clipboard-media"),
   checkForUpdates: () => ipcRenderer.invoke("check-for-updates"),
   openExternalUrl: (url) => ipcRenderer.invoke("open-external-url", url),
+
+  // OBS Dock integration
+  getObsInfo: () => ipcRenderer.invoke("obs-get-info"),
+  setObsEnabled: (enabled) => ipcRenderer.invoke("obs-set-enabled", enabled),
+  setObsPassword: (pw) => ipcRenderer.invoke("obs-set-password", pw),
+  regenerateObsPassword: () => ipcRenderer.invoke("obs-regenerate-password"),
+  updateObsState: (state) => ipcRenderer.send("obs-update-state", state),
+  onObsAction: (cb) => {
+    const listener = (_, action) => cb && cb(action);
+    ipcRenderer.on("obs-action", listener);
+    return () => ipcRenderer.removeListener("obs-action", listener);
+  },
 
   // React can listen for navigation requests coming from presentation window (arrow keys)
   onNavigateNext: (cb) => {

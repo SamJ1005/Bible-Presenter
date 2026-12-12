@@ -16,6 +16,7 @@ const Prelist = React.forwardRef((
     prelistedItems = [],
     bibleData,
     settings,
+    setSettings,
     removeFromQueue,
     clearQueue,
     updateQueueReference,
@@ -561,10 +562,16 @@ const Prelist = React.forwardRef((
         presentationTextColor: settings?.presentationTextColor ?? 'white',
         enableTransition: settings?.enableTransition ?? false,
         customWatermark: settings?.customWatermark ?? '',
+        watermarkOpacity: settings?.watermarkOpacity ?? 1,
+        refUnderlineColor: settings?.refUnderlineColor ?? '#b4b4b4',
+        refUnderlineOpacity: settings?.refUnderlineOpacity ?? 0.92,
         showFullscreenWindow: settings?.showFullscreenWindow !== false,
         showLowerThirdWindow: settings?.showLowerThirdWindow === true,
         lowerThirdLanguage: settings?.lowerThirdLanguage ?? "tamil",
         lowerThirdBgImage: settings?.lowerThirdBgImage ?? "",
+        lowerThirdBgType: settings?.lowerThirdBgType ?? (settings?.lowerThirdBgImage ? "image" : "transparent"),
+        lowerThirdBgColor: settings?.lowerThirdBgColor ?? "#000000",
+        lowerThirdBgOpacity: settings?.lowerThirdBgOpacity ?? 0.75,
         lowerThirdTextColor: settings?.lowerThirdTextColor ?? "",
         tamilFontOffset: settings?.tamilFontOffset ?? 0,
         englishFontOffset: settings?.englishFontOffset ?? 0,
@@ -865,6 +872,7 @@ const Prelist = React.forwardRef((
         onLivePreviewUpdate={handleLivePreviewUpdate}
         activeQueueName={activeQueueInfo?.name}
         settings={settings}
+        setSettings={setSettings}
         verseIssues={verseIssues}
         onReportVerse={onReportVerse}
         user={user}

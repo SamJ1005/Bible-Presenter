@@ -12,7 +12,28 @@ export default function RecentList({ recent = [], onSelect, recentScrollRef, the
             <div style={{ padding: "4px", fontSize: "15px", fontStyle: "italic", opacity: 0.7 }}>No recent verses</div>
           )}
           {recent.map((ref, i) => (
-            <div key={i} onClick={() => onSelect(ref)} style={{ padding: "2px 2px", cursor: "pointer", fontSize: "15px", borderBottom: "1px solid rgba(255,255,255,0.05)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            <div
+              key={i}
+              className="recent-item"
+              tabIndex={i === 0 ? 0 : -1}
+              role="button"
+              onClick={() => onSelect(ref)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onSelect(ref);
+                } else if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  e.currentTarget.nextElementSibling?.focus();
+                } else if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  e.currentTarget.previousElementSibling?.focus();
+                }
+              }}
+              style={{ padding: "2px 2px", cursor: "pointer", fontSize: "15px", borderBottom: "1px solid rgba(255,255,255,0.05)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+            >
               {ref}
             </div>
           ))}

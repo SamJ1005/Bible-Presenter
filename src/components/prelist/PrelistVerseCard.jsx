@@ -1,11 +1,8 @@
-import React, { useState, useEffect, useRef, useLayoutEffect } from "react";
+import React, { useState, useEffect, useRef, useLayoutEffect, useMemo } from "react";
 import toast from "react-hot-toast";
 import PrelistEditToolbar from "./PrelistEditToolbar";
 import { getTamilBookName } from "../../utils/bibleBooks";
 
-// Virtual slide: 1920×1080 — matches presentation_prelist.html vw/vh base
-const VIRTUAL_W = 1920;
-const VIRTUAL_H = 1080;
 
 const ISSUE_DOT_COLORS = {
   reported:  '#ffc107',
@@ -47,8 +44,18 @@ const PrelistVerseCard = ({
     item.fontSizeOffset || 0,
   );
   const containerRef = useRef(null);
+  const backPreviewRef = useRef(null);
   const verseAreaRef = useRef(null);
   const [scale, setScale] = useState(0.3);
+  const [backScale, setBackScale] = useState(0.3);
+  // Standard 16:9 Widescreen Presentation Proportions (1920x1080)
+  const VIRTUAL_W = 1920;
+  const VIRTUAL_H = 1080;
+  const aspectRatioPadding = "56.25%";
+  const vwUnit = VIRTUAL_W / 100;
+  const vhUnit = VIRTUAL_H / 100;
+  const [fittedFontSizes, setFittedFontSizes] = useState(null);
+
 
   const boxRef = useRef(null);
   const tamilTextRef = useRef(null);
@@ -61,6 +68,9 @@ const PrelistVerseCard = ({
   const [isFlipped, setIsFlipped] = useState(false);
   const [editTextTamil, setEditTextTamil] = useState(displayTamil || "");
   const [editTextEnglish, setEditTextEnglish] = useState(displayEnglish || "");
+  const editTamilHtmlRef = useRef(displayTamil || "");
+  const editEnglishHtmlRef = useRef(displayEnglish || "");
+  const activeBackEditorRef = useRef(null);
 
   // Verse count calculation
   const getVerseCount = () => {
@@ -86,11 +96,19 @@ const PrelistVerseCard = ({
 
   useEffect(() => {
     setEditTextTamil(displayTamil || "");
-  }, [displayTamil]);
+    editTamilHtmlRef.current = displayTamil || "";
+    if (tamilEditorRef.current && isFlipped) {
+      tamilEditorRef.current.innerHTML = displayTamil || "";
+    }
+  }, [displayTamil, isFlipped]);
 
   useEffect(() => {
     setEditTextEnglish(displayEnglish || "");
-  }, [displayEnglish]);
+    editEnglishHtmlRef.current = displayEnglish || "";
+    if (englishEditorRef.current && isFlipped) {
+      englishEditorRef.current.innerHTML = displayEnglish || "";
+    }
+  }, [displayEnglish, isFlipped]);
 
   useEffect(() => {
     if (item.languageMode) {
@@ -98,19 +116,33 @@ const PrelistVerseCard = ({
     }
   }, [item.languageMode]);
 
-  // Track actual container width for 1920x1080 virtual scaling
+  // Track actual container width for 1920x1080 virtual scaling (front & back independently)
   useEffect(() => {
-    if (!containerRef.current) return;
-    const el = containerRef.current;
-    const measure = () => {
-      const w = el.offsetWidth;
-      if (w > 0) setScale(w / VIRTUAL_W);
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+    const cleanups = [];
+    if (containerRef.current) {
+      const el = containerRef.current;
+      const measure = () => {
+        const w = el.offsetWidth;
+        if (w > 0) setScale(w / VIRTUAL_W);
+      };
+      measure();
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      cleanups.push(() => ro.disconnect());
+    }
+    if (backPreviewRef.current) {
+      const el = backPreviewRef.current;
+      const measureBack = () => {
+        const w = el.offsetWidth;
+        if (w > 0) setBackScale(w / VIRTUAL_W);
+      };
+      measureBack();
+      const roBack = new ResizeObserver(measureBack);
+      roBack.observe(el);
+      cleanups.push(() => roBack.disconnect());
+    }
+    return () => cleanups.forEach((fn) => fn());
+  }, [VIRTUAL_W]);
 
   // ─── Reference string
   const isCustomSlide = item.type === "custom";
@@ -141,15 +173,15 @@ const PrelistVerseCard = ({
 
   const type = getVerseType(cleanText(displayTamil), cleanText(displayEnglish));
 
-  // ─── FONT_PRESETS — specifically optimized for verse card readability
+  // ─── FONT_PRESETS — matches presentation.html and presentation_prelist.html exactly
   const FONT_PRESETS = {
-    small: { tamil: 8.2, eng: 6.5, min: 0.0 },
+    small: { tamil: 8.2, eng: 6.5, min: 0 },
     medium: { tamil: 6.2, eng: 5.2, min: 3.5 },
     large: { tamil: 4.7, eng: 3.9, min: 2.8 },
     huge: { tamil: 9.8, eng: 7.8, min: 3.0 },
     multi2: { tamil: 5.5, eng: 4.5, min: 3.0 },
-    multi3: { tamil: 5.4, eng: 0, min: 2.8 },
-    multi: { tamil: 4.6, eng: 0, min: 2.0 },
+    multi3: { tamil: 5.0, eng: 4.0, min: 2.8 },
+    multi: { tamil: 4.5, eng: 3.6, min: 2.2 },
   };
 
   let effectiveType = type;
@@ -166,109 +198,155 @@ const PrelistVerseCard = ({
   }
   const preset = FONT_PRESETS[effectiveType] || FONT_PRESETS.medium;
 
-  useLayoutEffect(() => {
-    if (!boxRef.current || !verseAreaRef.current) return;
-    if (tamilEnabled && !tamilTextRef.current) return;
-    if (englishEnabled && !engTextRef.current) return;
-
-    const offset = localFontOffset;
-    let tamilVW = preset.tamil;
-    let engVW = preset.eng;
+  const { baseTamilVW, baseEngVW } = useMemo(() => {
+    let tVW = preset.tamil;
+    let eVW = preset.eng;
 
     // Scale up Tamil when English is hidden/disabled
     if (!englishEnabled && tamilEnabled) {
       if (isSingle) {
-        tamilVW = 9.8;
+        tVW = 9.8;
       } else if (verseCount === 2) {
-        tamilVW = 6.2;
+        tVW = 6.2;
       } else if (verseCount === 3) {
-        tamilVW = 5.8;
+        tVW = 5.6;
       } else {
-        tamilVW = 5.0;
+        tVW = 5.0;
       }
     }
 
     // Scale up English when Tamil is hidden/disabled (English Only!)
     if (!tamilEnabled && englishEnabled) {
       if (isSingle) {
-        engVW = 8.5; // Beautiful, clear English font
+        eVW = 8.5;
       } else if (verseCount === 2) {
-        engVW = 5.6;
+        eVW = 5.6;
       } else if (verseCount === 3) {
-        engVW = 5.0;
+        eVW = 5.0;
       } else {
-        engVW = 4.4;
+        eVW = 4.4;
       }
     }
 
-    if (tamilVW < 1.5) tamilVW = 1.5;
-    if (engVW < 1.2) engVW = 1.2;
+    if (tVW < 1.5) tVW = 1.5;
+    if (eVW < 1.2) eVW = 1.2;
 
-    const vwUnit = VIRTUAL_W / 100;
+    return {
+      baseTamilVW: tVW,
+      baseEngVW: eVW,
+    };
+  }, [preset, englishEnabled, tamilEnabled, isSingle, verseCount]);
+
+  useLayoutEffect(() => {
+    if (!boxRef.current || !verseAreaRef.current) return;
+
+    let effTamilVW = baseTamilVW;
+    let effEngVW = baseEngVW;
+
+    const tNode = tamilTextRef.current;
+    const eNode = engTextRef.current;
 
     // Apply initial sizes
-    if (tamilTextRef.current && tamilEnabled) {
-      tamilTextRef.current.style.fontSize = `${tamilVW * vwUnit}px`;
+    if (tNode && tamilEnabled) {
+      tNode.style.fontSize = `${effTamilVW * vwUnit}px`;
     }
-    if (engTextRef.current && englishEnabled) {
-      engTextRef.current.style.fontSize = `${engVW * vwUnit}px`;
+    if (eNode && englishEnabled) {
+      eNode.style.fontSize = `${effEngVW * vwUnit}px`;
     }
 
-    const boxWidth = boxRef.current.clientWidth;
-    const boxHeight = boxRef.current.clientHeight;
+    const box = boxRef.current;
+    const verseArea = verseAreaRef.current;
+    const maxBoxHeight = verseArea.clientHeight > 0 ? verseArea.clientHeight * 0.94 : (VIRTUAL_H * 0.72);
+    const maxBoxWidth = box.clientWidth > 0 ? box.clientWidth : (VIRTUAL_W * 0.96);
 
-    const globalTamilOffset = (settings?.tamilFontOffset || 0) * 0.15;
-    const globalEngOffset = (settings?.englishFontOffset || 0) * 0.12;
+    const isOverflowing = () => {
+      const scrollH = box.scrollHeight;
+      return scrollH > maxBoxHeight + 4;
+    };
 
-    if (boxWidth > 0 && boxHeight > 0) {
+    if (isOverflowing()) {
+      // 1. Proportional step to fit container height
+      const currentH = box.scrollHeight;
+      if (currentH > maxBoxHeight && maxBoxHeight > 0) {
+        const shrinkFactor = Math.max(0.5, Math.min(0.98, maxBoxHeight / currentH));
+        effTamilVW *= shrinkFactor;
+        effEngVW *= shrinkFactor;
+        if (tNode && tamilEnabled) tNode.style.fontSize = `${effTamilVW * vwUnit}px`;
+        if (eNode && englishEnabled) eNode.style.fontSize = `${effEngVW * vwUnit}px`;
+      }
+
+      // 2. Fine-tune decrement until it fully fits
       let safety = 0;
-      const minTamil = verseCount >= 2 ? 1.8 : preset.min;
-      const minEng = verseCount >= 2 ? 1.6 : (preset.min * 0.85);
-
-      while (
-        (boxRef.current.scrollHeight > boxRef.current.clientHeight ||
-          (tamilTextRef.current && tamilEnabled && tamilTextRef.current.scrollWidth > boxRef.current.clientWidth) ||
-          (engTextRef.current && englishEnabled && engTextRef.current.scrollWidth > boxRef.current.clientWidth)) &&
-        ((tamilEnabled && tamilVW > minTamil) || (englishEnabled && engVW > minEng)) &&
-        safety < 120
-      ) {
-        if (tamilEnabled && tamilVW > minTamil) tamilVW -= 0.1;
-        if (englishEnabled && engVW > minEng) engVW -= 0.08;
-
-        if (tamilTextRef.current && tamilEnabled) {
-          tamilTextRef.current.style.fontSize = `${tamilVW * vwUnit}px`;
-        }
-        if (engTextRef.current && englishEnabled) {
-          engTextRef.current.style.fontSize = `${engVW * vwUnit}px`;
-        }
+      const minTamil = preset.min || 2.0;
+      while (isOverflowing() && effTamilVW > minTamil && safety < 40) {
+        effTamilVW -= 0.05;
+        effEngVW -= 0.04;
+        if (tNode && tamilEnabled) tNode.style.fontSize = `${effTamilVW * vwUnit}px`;
+        if (eNode && englishEnabled) eNode.style.fontSize = `${Math.max(0, effEngVW) * vwUnit}px`;
         safety++;
       }
     }
 
-    // Apply manual sizing offsets AFTER auto-shrink
-    tamilVW += offset * 0.15 + globalTamilOffset;
-    engVW += offset * 0.12 + globalEngOffset;
+    // Apply font offsets AFTER auto-shrink has found the container bounds (matches presentation.html line 306)
+    const manualTamilOffset = (localFontOffset || 0) * 0.15 + ((settings?.tamilFontOffset || 0) * 0.15);
+    const manualEngOffset = (localFontOffset || 0) * 0.12 + ((settings?.englishFontOffset || 0) * 0.12);
 
-    if (tamilTextRef.current && tamilEnabled) {
-      tamilTextRef.current.style.fontSize = `${tamilVW * vwUnit}px`;
-    }
-    if (engTextRef.current && englishEnabled) {
-      engTextRef.current.style.fontSize = `${Math.max(0, engVW) * vwUnit}px`;
-    }
-  }, [displayTamil, displayEnglish, localFontOffset, preset, settings, isEditing, tamilEnabled, englishEnabled, verseCount, isSingle]);
+    effTamilVW += manualTamilOffset;
+    effEngVW += manualEngOffset;
 
-  // Reference sizing logic — NOT affected by verse font resize button
+    if (tNode && tamilEnabled) {
+      tNode.style.fontSize = `${Math.max(1.2, effTamilVW) * vwUnit}px`;
+    }
+    if (eNode && englishEnabled) {
+      eNode.style.fontSize = `${Math.max(1.0, effEngVW) * vwUnit}px`;
+    }
+
+    setFittedFontSizes({ tamil: effTamilVW, eng: effEngVW });
+  }, [
+    displayTamil,
+    displayEnglish,
+    baseTamilVW,
+    baseEngVW,
+    vwUnit,
+    isEditing,
+    tamilEnabled,
+    englishEnabled,
+    localFontOffset,
+    settings?.tamilFontOffset,
+    settings?.englishFontOffset,
+    preset.min,
+  ]);
+
+  // Reference sizing logic matching presentation.html (4.2 - 5.5vw base, up to 6.8vw)
+  const calculateReferenceVW = (str, vCount) => {
+    const txt = (str || "").toLowerCase();
+    const isMulti = vCount > 1 || txt.includes("-") || txt.includes(",");
+    const isSmall =
+      txt.includes("revelation") ||
+      txt.includes("வெளிப்படுத்தின") ||
+      txt.includes("thessalonians") ||
+      txt.includes("தெச");
+    const isLong = txt.length > 20;
+
+    let vw = (isSmall || (isMulti && isLong)) ? 4.6 : (isMulti ? 4.8 : 5.5);
+    const indexOffset = (settings?.indexFontOffset || 0) * 0.15;
+    const localOffset = (localFontOffset || 0) * 0.10;
+    vw += indexOffset + localOffset;
+
+    const estimatedWidth = (str || "").length * (vw * 0.52);
+    if (estimatedWidth > 82) {
+      vw = Math.max(2.5, vw * (82 / estimatedWidth));
+    }
+    return Math.max(2.2, Math.min(6.8, vw));
+  };
+
+  const refVW = calculateReferenceVW(indexStr, verseCount);
+
   useLayoutEffect(() => {
-    if (!indexTextRef.current) return;
-    const refLen = indexStr.length;
-    const indexOffset = (settings?.indexFontOffset || 0) * 0.12;
-
-    let vw = (refLen > 38 ? 2.5 : refLen > 26 ? 3.2 : 3.8) + indexOffset;
-    if (vw < 2.0) vw = 2.0;
-
-    const vwUnit = VIRTUAL_W / 100;
-    indexTextRef.current.style.fontSize = `${vw * vwUnit}px`;
-  }, [indexStr, settings?.indexFontOffset, isEditing]);
+    if (indexTextRef.current) {
+      indexTextRef.current.style.fontSize = `${refVW * vwUnit}px`;
+    }
+  }, [indexStr, refVW, vwUnit]);
 
   const handleFontSizeClick = (delta, e) => {
     if (e) {
@@ -315,11 +393,15 @@ const PrelistVerseCard = ({
   };
 
   const handleSaveCardSettings = () => {
+    const finalTamilHtml = tamilEditorRef.current ? tamilEditorRef.current.innerHTML : editTamilHtmlRef.current;
+    const finalEnglishHtml = englishEditorRef.current ? englishEditorRef.current.innerHTML : editEnglishHtmlRef.current;
+    setEditTextTamil(finalTamilHtml);
+    setEditTextEnglish(finalEnglishHtml);
     if (updateQueueItem) {
       updateQueueItem(item.id, {
-        tamilHtml: editTextTamil,
-        englishHtml: editTextEnglish,
-        tamilText: editTextTamil.replace(/<[^>]*>/g, ""),
+        tamilHtml: finalTamilHtml,
+        englishHtml: finalEnglishHtml,
+        tamilText: finalTamilHtml.replace(/<[^>]*>/g, ""),
         fontSizeOffset: localFontOffset,
         languageMode: cardLangMode,
         showEnglish: cardLangMode === "both" || cardLangMode === "english",
@@ -348,14 +430,38 @@ const PrelistVerseCard = ({
     setIsFlipped(false);
   };
 
+  const syncEditorHtml = (editor) => {
+    if (!editor) return;
+    if (editor === tamilEditorRef.current) {
+      editTamilHtmlRef.current = editor.innerHTML;
+    } else if (editor === englishEditorRef.current) {
+      editEnglishHtmlRef.current = editor.innerHTML;
+    }
+  };
+
   const formatCardText = (editorRef, command) => {
-    const editor = editorRef.current;
+    const editor = editorRef?.current || activeBackEditorRef.current || tamilEditorRef.current || englishEditorRef.current;
     if (!editor) return;
     editor.focus();
     document.execCommand(command, false, null);
-    const html = editor.innerHTML;
-    if (editor === tamilEditorRef.current) setEditTextTamil(html);
-    if (editor === englishEditorRef.current) setEditTextEnglish(html);
+    syncEditorHtml(editor);
+  };
+
+  const handleBackEditorKeyDown = (e, editorRef) => {
+    e.stopPropagation();
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      const key = e.key.toLowerCase();
+      if (key === "b") {
+        e.preventDefault();
+        formatCardText(editorRef, "bold");
+      } else if (key === "i") {
+        e.preventDefault();
+        formatCardText(editorRef, "italic");
+      } else if (key === "u") {
+        e.preventDefault();
+        formatCardText(editorRef, "underline");
+      }
+    }
   };
 
   // Read Custom Slide Layout Overrides
@@ -369,9 +475,6 @@ const PrelistVerseCard = ({
       }));
     }
   };
-
-  const vhUnit = VIRTUAL_H / 100;
-  const vwUnit = VIRTUAL_W / 100;
 
   const isSmallMedium = type === "small" || type === "medium";
   // Match the presentation window: this is a minimum, not a fixed height.
@@ -392,14 +495,14 @@ const PrelistVerseCard = ({
   }
   // Keep scripture above the watermark exactly as a safe lower boundary.
   // This prevents long verses from running through the watermark in the card preview.
-  const watermarkReserve = (settings?.customWatermark ? 11 : 9) * vhUnit;
+  const watermarkReserve = 2 * vhUnit;
   const verseAreaPadding = `${verseAreaPaddingTop}px ${verseAreaPaddingSides}px ${watermarkReserve}px`;
   const verseBoxJustify = isSingle ? "center" : "flex-start";
 
   const tamilLineHeight = layout.tamilLineHeight !== undefined ? layout.tamilLineHeight : (isSingle ? 1.28 : 1.35);
   const englishLineHeight = layout.englishLineHeight !== undefined ? layout.englishLineHeight : 1.35;
 
-  const REF_PAD_TOP = (layout.indexPaddingTop !== undefined ? layout.indexPaddingTop : 2.5) * vhUnit;
+  const REF_PAD_TOP = (layout.indexPaddingTop !== undefined ? layout.indexPaddingTop : 3.5) * vhUnit;
   const REF_PAD_BOTTOM = 0.8 * vhUnit;
 
   // Appearance
@@ -410,6 +513,18 @@ const PrelistVerseCard = ({
   const bgColor = settings?.presentationBgColor || "#000000";
   const bgImage = settings?.presentationBgImage || "";
   const textColor = settings?.presentationTextColor || defaultText;
+  const watermarkOpacity = settings?.watermarkOpacity !== undefined ? settings.watermarkOpacity : 1;
+  const refUnderlineRgba = (() => {
+    const hex = (settings?.refUnderlineColor || "#b4b4b4").replace("#", "");
+    const alpha = settings?.refUnderlineOpacity !== undefined ? Number(settings.refUnderlineOpacity) : 0.92;
+    if (/^[0-9a-fA-F]{6}$/.test(hex)) {
+      const r = parseInt(hex.slice(0, 2), 16);
+      const g = parseInt(hex.slice(2, 4), 16);
+      const b = parseInt(hex.slice(4, 6), 16);
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+    return settings?.refUnderlineColor || "#b4b4b4ec";
+  })();
 
   const isImageBg = bgType === "image" && bgImage;
 
@@ -442,7 +557,8 @@ const PrelistVerseCard = ({
       style={{
         perspective: "1200px",
         marginBottom: "20px",
-        maxWidth: "98%",
+        width: "100%",
+        boxSizing: "border-box",
       }}
     >
       <div
@@ -708,11 +824,11 @@ const PrelistVerseCard = ({
             </div>
           </div>
 
-          {/* ── Slide Preview: 16:9 Aspect Ratio Container ── */}
+          {/* ── Slide Preview: 4:3 Aspect Ratio Container (matching projector presentation values) ── */}
           <div
             style={{
               width: "100%",
-              paddingTop: "56.25%",
+              paddingTop: aspectRatioPadding,
               position: "relative",
               overflow: "hidden",
               borderRadius: "0 0 8px 8px",
@@ -729,6 +845,9 @@ const PrelistVerseCard = ({
             {/* Transparent click capture overlay (normal mode only) */}
             {!isEditing && (
               <div
+                tabIndex={0}
+                role="button"
+                aria-label={`Present ${indexStr}`}
                 style={{
                   position: "absolute",
                   top: 0,
@@ -739,6 +858,12 @@ const PrelistVerseCard = ({
                   cursor: editingRefId ? "default" : "pointer",
                 }}
                 onClick={!editingRefId ? handlePresentClick : undefined}
+                onKeyDown={(e) => {
+                  if (!editingRefId && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    handlePresentClick(e);
+                  }
+                }}
               />
             )}
 
@@ -764,7 +889,7 @@ const PrelistVerseCard = ({
                   minHeight: `${refAreaMinHeight}px`,
                   flexShrink: 0,
                   display: "flex",
-                  alignItems: "flex-start",
+                  alignItems: "center",
                   justifyContent: "center",
                   paddingTop: `${REF_PAD_TOP}px`,
                   paddingBottom: `${REF_PAD_BOTTOM}px`,
@@ -777,14 +902,16 @@ const PrelistVerseCard = ({
                     fontFamily: '"TamilBibleFont", Arial, sans-serif',
                     color: textColor,
                     textDecoration: "underline",
-                    textDecorationColor: "#b4b4b4ec",
+                    textDecorationColor: refUnderlineRgba,
                     textUnderlineOffset: "5px",
                     textDecorationSkipInk: "none",
+                    fontSize: `${refVW * vwUnit}px`,
                     textAlign: "center",
                     whiteSpace: "nowrap",
                     maxWidth: "96%",
-                    overflow: "hidden",
-                    lineHeight: 1.1,
+                    overflow: "visible",
+                    lineHeight: 1.25,
+                    padding: "4px 8px",
                   }}
                 >
                   {indexStr}
@@ -796,11 +923,15 @@ const PrelistVerseCard = ({
                 ref={verseAreaRef}
                 style={{
                   flex: 1,
+                  minHeight: 0,
+                  height: "100%",
+                  maxHeight: "100%",
                   display: "flex",
                   alignItems: "center",
-                  justifyContent: "flex-start",
+                  justifyContent: "center",
                   padding: verseAreaPadding,
                   boxSizing: "border-box",
+                  overflow: "hidden",
                 }}
               >
                 {/* ── Verse Box (Constrained Container) ── */}
@@ -808,7 +939,7 @@ const PrelistVerseCard = ({
                   ref={boxRef}
                   style={{
                     width: "100%",
-                    maxHeight: "95%",
+                    maxHeight: "94%",
                     overflow: "hidden",
                     display: "flex",
                     flexDirection: "column",
@@ -820,6 +951,7 @@ const PrelistVerseCard = ({
                 >
                   {showTamilOnCard && displayTamil && (
                     <div
+                      className="verse-rich-text"
                       ref={(node) => {
                         tamilTextRef.current = node;
                         if (isEditing) tamilContentRef.current = node;
@@ -834,6 +966,7 @@ const PrelistVerseCard = ({
                         fontWeight: 900,
                         lineHeight: tamilLineHeight,
                         color: textColor,
+                        fontSize: `${(fittedFontSizes?.tamil || baseTamilVW) * vwUnit}px`,
                         whiteSpace: "pre-wrap",
                         width: "100%",
                         outline: isEditing ? "2px dashed #007bff" : "none",
@@ -849,6 +982,7 @@ const PrelistVerseCard = ({
                   )}
                   {englishEnabled && displayEnglish && (
                     <div
+                      className="verse-rich-text"
                       ref={(node) => {
                         engTextRef.current = node;
                         if (isEditing) englishContentRef.current = node;
@@ -862,6 +996,7 @@ const PrelistVerseCard = ({
                         fontWeight: 600,
                         lineHeight: englishLineHeight,
                         color: textColor,
+                        fontSize: `${(fittedFontSizes?.eng || baseEngVW) * vwUnit}px`,
                         whiteSpace: "pre-wrap",
                         width: "100%",
                         opacity: 0.95,
@@ -888,7 +1023,7 @@ const PrelistVerseCard = ({
                     right: "25px",
                     fontSize: `${1.5 * vwUnit}px`,
                     color: textColor,
-                    opacity: 0.35,
+                    opacity: watermarkOpacity,
                     zIndex: 100,
                   }}
                 >
@@ -1080,8 +1215,222 @@ const PrelistVerseCard = ({
               gap: "14px",
               fontSize: "13px",
               color: theme === "dark" ? "#e0e0e0" : "#333",
+              overflowY: "auto",
+              flex: 1,
             }}
           >
+            {/* Live Editable Slide Preview on Flip Card */}
+            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <span style={{ fontWeight: 700, fontSize: "12px", color: theme === "dark" ? "#00ff99" : "#003399" }}>
+                    Edit Directly in Slide:
+                  </span>
+                  <span style={{ fontSize: "11px", opacity: 0.7 }}>
+                    Click text to edit • Select text &amp; press Ctrl+B / Ctrl+I / Ctrl+U
+                  </span>
+                </div>
+                <div style={{ display: "flex", gap: "4px", alignItems: "center" }}>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => formatCardText(activeBackEditorRef, "bold")}
+                    title="Bold (Ctrl+B)"
+                    style={btnStyle({ fontWeight: 800, padding: "4px 9px" })}
+                  >
+                    B
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => formatCardText(activeBackEditorRef, "italic")}
+                    title="Italic (Ctrl+I)"
+                    style={btnStyle({ fontStyle: "italic", padding: "4px 9px" })}
+                  >
+                    I
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => formatCardText(activeBackEditorRef, "underline")}
+                    title="Underline (Ctrl+U)"
+                    style={btnStyle({ textDecoration: "underline", padding: "4px 9px" })}
+                  >
+                    U
+                  </button>
+                </div>
+              </div>
+              <div
+                ref={backPreviewRef}
+                style={{
+                  width: "100%",
+                  paddingTop: aspectRatioPadding,
+                  position: "relative",
+                  overflow: "hidden",
+                  borderRadius: "8px",
+                  border: '1px solid ' + (theme === "dark" ? "#333" : "#ccc"),
+                  boxShadow: "0 2px 10px rgba(0,0,0,0.25)",
+                  background: slideBg,
+                }}
+              >
+                <div
+                  style={{
+                    position: "absolute",
+                    top: 0,
+                    left: 0,
+                    width: `${VIRTUAL_W}px`,
+                    height: `${VIRTUAL_H}px`,
+                    transform: `scale(${backScale})`,
+                    transformOrigin: "top left",
+                    background: slideBg,
+                    display: "flex",
+                    flexDirection: "column",
+                    userSelect: "none",
+                  }}
+                >
+                  {/* Reference */}
+                  <div
+                    style={{
+                      minHeight: `${refAreaMinHeight}px`,
+                      flexShrink: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      paddingTop: `${REF_PAD_TOP}px`,
+                      paddingBottom: `${REF_PAD_BOTTOM}px`,
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontWeight: "bold",
+                        fontFamily: '"TamilBibleFont", Arial, sans-serif',
+                        color: textColor,
+                        textDecoration: "underline",
+                        textDecorationColor: refUnderlineRgba,
+                        textUnderlineOffset: "6px",
+                        textDecorationSkipInk: "none",
+                        fontSize: `${refVW * vwUnit}px`,
+                        textAlign: "center",
+                        whiteSpace: "nowrap",
+                        maxWidth: "96%",
+                        lineHeight: 1.25,
+                        padding: "4px 8px",
+                      }}
+                    >
+                      {indexStr}
+                    </div>
+                  </div>
+
+                  {/* Verse Area */}
+                  <div
+                    style={{
+                      flex: 1,
+                      minHeight: 0,
+                      boxSizing: "border-box",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      padding: verseAreaPadding,
+                      overflow: "hidden",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: "100%",
+                        maxHeight: "94%",
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        justifyContent: verseBoxJustify,
+                        gap: `${1.2 * vhUnit}px`,
+                        textAlign: "center",
+                        overflow: "hidden",
+                      }}
+                    >
+                      {showTamilOnCard && editTextTamil !== null && (
+                        <div
+                          className="verse-rich-text"
+                          ref={tamilEditorRef}
+                          contentEditable
+                          suppressContentEditableWarning
+                          onFocus={() => { activeBackEditorRef.current = tamilEditorRef.current; }}
+                          onInput={(e) => syncEditorHtml(e.currentTarget)}
+                          onKeyDown={(e) => handleBackEditorKeyDown(e, tamilEditorRef)}
+                          dangerouslySetInnerHTML={{ __html: editTextTamil }}
+                          style={{
+                            fontFamily: '"TamilBibleFont", Arial, sans-serif',
+                            fontWeight: 900,
+                            color: textColor,
+                            lineHeight: tamilLineHeight,
+                            wordBreak: "keep-all",
+                            overflowWrap: "anywhere",
+                            fontSize: `${(fittedFontSizes?.tamil || baseTamilVW) * vwUnit}px`,
+                            maxWidth: "100%",
+                            width: "100%",
+                            boxSizing: "border-box",
+                            order: tamilOrder,
+                            cursor: "text",
+                            userSelect: "text",
+                            outline: "1px dashed rgba(0, 255, 153, 0.35)",
+                            outlineOffset: "2px",
+                            borderRadius: "4px",
+                            padding: "4px 8px",
+                          }}
+                        />
+                      )}
+                      {showEnglishOnCard && editTextEnglish !== null && (
+                        <div
+                          className="verse-rich-text"
+                          ref={englishEditorRef}
+                          contentEditable
+                          suppressContentEditableWarning
+                          onFocus={() => { activeBackEditorRef.current = englishEditorRef.current; }}
+                          onInput={(e) => syncEditorHtml(e.currentTarget)}
+                          onKeyDown={(e) => handleBackEditorKeyDown(e, englishEditorRef)}
+                          dangerouslySetInnerHTML={{ __html: editTextEnglish }}
+                          style={{
+                            fontFamily: "Arial, sans-serif",
+                            fontWeight: 600,
+                            color: textColor,
+                            lineHeight: englishLineHeight,
+                            wordBreak: "keep-all",
+                            overflowWrap: "anywhere",
+                            fontSize: `${(fittedFontSizes?.eng || baseEngVW) * vwUnit}px`,
+                            maxWidth: "100%",
+                            width: "100%",
+                            boxSizing: "border-box",
+                            order: englishOrder,
+                            cursor: "text",
+                            userSelect: "text",
+                            outline: "1px dashed rgba(0, 255, 153, 0.35)",
+                            outlineOffset: "2px",
+                            borderRadius: "4px",
+                            padding: "4px 8px",
+                          }}
+                        />
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Watermark */}
+                  {settings?.customWatermark && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        bottom: `${1.5 * vhUnit}px`,
+                        right: `${2.5 * vwUnit}px`,
+                        fontSize: `${1.5 * vwUnit}px`,
+                        opacity: watermarkOpacity,
+                        color: textColor,
+                      }}
+                    >
+                      {settings.customWatermark}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
             {/* Section 1: Language Selection */}
             <div>
               <div
@@ -1162,81 +1511,6 @@ const PrelistVerseCard = ({
                   }}
                 >
                   💡 <strong>Tip:</strong> English verse for multi-verse is optional. Selecting <strong>Tamil Only</strong> allows multiple verses to fill the slide with a larger, highly readable font.
-                </div>
-              )}
-            </div>
-
-            {/* Section 3: Editable Verse Content */}
-            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-              <span style={{ fontWeight: 700 }}>Edit Verse Content (Overrides Default):</span>
-              <span style={{ fontSize: "11px", opacity: 0.75 }}>Select text, then use Bold or Italic. The formatting is preserved on the presentation.</span>
-
-              {showTamilOnCard && (
-                <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                    <label style={{ fontSize: "12px", fontWeight: 600, color: theme === "dark" ? "#aaa" : "#555" }}>Tamil Text:</label>
-                    <div style={{ display: "flex", gap: "4px" }}>
-                      <button type="button" onClick={() => formatCardText(tamilEditorRef, "bold")} style={btnStyle({ fontWeight: 800 })}>B</button>
-                      <button type="button" onClick={() => formatCardText(tamilEditorRef, "italic")} style={btnStyle({ fontStyle: "italic" })}>I</button>
-                    </div>
-                  </div>
-                  <div
-                    ref={tamilEditorRef}
-                    contentEditable
-                    suppressContentEditableWarning
-                    dangerouslySetInnerHTML={{ __html: editTextTamil }}
-                    onInput={(e) => setEditTextTamil(e.currentTarget.innerHTML)}
-                    style={{
-                      width: "100%",
-                      boxSizing: "border-box",
-                      minHeight: "150px",
-                      padding: "12px",
-                      borderRadius: "6px",
-                      border: `1px solid ${theme === "dark" ? "#444" : "#ccc"}`,
-                      background: theme === "dark" ? "#222" : "#fff",
-                      color: theme === "dark" ? "#fff" : "#000",
-                      fontFamily: '"TamilBibleFont", Arial, sans-serif',
-                      fontSize: "17px",
-                      lineHeight: 1.55,
-                      whiteSpace: "pre-wrap",
-                      overflowY: "auto",
-                      outline: "none",
-                    }}
-                  />
-                </div>
-              )}
-
-              {showEnglishOnCard && (
-                <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                    <label style={{ fontSize: "12px", fontWeight: 600, color: theme === "dark" ? "#aaa" : "#555" }}>English Text (NKJV):</label>
-                    <div style={{ display: "flex", gap: "4px" }}>
-                      <button type="button" onClick={() => formatCardText(englishEditorRef, "bold")} style={btnStyle({ fontWeight: 800 })}>B</button>
-                      <button type="button" onClick={() => formatCardText(englishEditorRef, "italic")} style={btnStyle({ fontStyle: "italic" })}>I</button>
-                    </div>
-                  </div>
-                  <div
-                    ref={englishEditorRef}
-                    contentEditable
-                    suppressContentEditableWarning
-                    dangerouslySetInnerHTML={{ __html: editTextEnglish }}
-                    onInput={(e) => setEditTextEnglish(e.currentTarget.innerHTML)}
-                    style={{
-                      width: "100%",
-                      boxSizing: "border-box",
-                      minHeight: "150px",
-                      padding: "12px",
-                      borderRadius: "6px",
-                      border: `1px solid ${theme === "dark" ? "#444" : "#ccc"}`,
-                      background: theme === "dark" ? "#222" : "#fff",
-                      color: theme === "dark" ? "#fff" : "#000",
-                      fontSize: "16px",
-                      lineHeight: 1.55,
-                      whiteSpace: "pre-wrap",
-                      overflowY: "auto",
-                      outline: "none",
-                    }}
-                  />
                 </div>
               )}
             </div>

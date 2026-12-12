@@ -117,6 +117,14 @@
       overflow-wrap: anywhere;
     }
 
+    #tamilText b,
+    #tamilText strong,
+    #englishText b,
+    #englishText strong {
+      font-weight: 900 !important;
+      -webkit-text-stroke: 0.032em currentColor;
+    }
+
     /* Shrink individual oversized words without breaking the whole line */
     .word-shrink {
       display: inline-block;
@@ -178,6 +186,10 @@
       align-items: center;
       justify-content: center;
       transition: opacity 160ms ease, background 160ms ease, transform 160ms ease;
+    }
+
+    #presentationExit[hidden] {
+      display: none !important;
     }
 
     #presentationExit:hover,
@@ -243,14 +255,14 @@
       medium: { tamil: 6.2, eng: 5.2, min: 3.5 },
       large: { tamil: 4.7, eng: 3.9, min: 2.8 },
       huge: { tamil: 9.8, eng: 7.8, min: 3.0 },
-      multi2: { tamil: 5.5, eng: 4.5, min: 3.0 }, // For exactly 2 verses
-      multi: { tamil: 4.2, eng: 3.5, min: 2.0 }, // For >2 verses
     };
 
     /* ---------- SAFE FIT ---------- */
     function fitVerseBox(tamilEl, engEl, box, type, isSingle, verseCount, data = {}) {
+      const isTamilOn = data.tamilEnabled !== false;
+      const isEngOn = data.englishEnabled !== false;
       let effectiveType = type;
-      if (isSingle && (type === "small" || type === "medium")) {
+      if (isSingle && (type === "small" || type === "medium" || !isTamilOn || !isEngOn)) {
         effectiveType = "huge";
       } else if (!isSingle) {
         effectiveType = verseCount === 2 ? "multi2" : "multi";
@@ -281,21 +293,25 @@
       engEl.style.fontSize = engVW + "vw";
 
       // Always auto-shrink to fit screen - Bible tab must fit all text
-      let safety = 0;
-      while (
-        (box.scrollHeight > box.clientHeight ||
-          tamilEl.scrollWidth > box.clientWidth ||
-          engEl.scrollWidth > box.clientWidth) &&
-        tamilVW > preset.min &&
-        safety < 120
-      ) {
-        tamilVW -= 0.1;
-        engVW -= 0.08;
+      if (box.clientHeight > 0 && box.clientWidth > 0) {
+        let safety = 0;
+        while (
+          (box.scrollHeight > box.clientHeight ||
+            (tamilEl.style.display !== 'none' && tamilEl.scrollWidth > box.clientWidth) ||
+            (engEl.style.display !== 'none' && engEl.scrollWidth > box.clientWidth)) &&
+          (isTamilOn ? tamilVW > preset.min : engVW > preset.min) &&
+          safety < 120
+        ) {
+          tamilVW -= 0.1;
+          engVW -= 0.08;
 
-        tamilEl.style.fontSize = tamilVW + "vw";
-        engEl.style.fontSize = engVW + "vw";
+          tamilEl.style.fontSize = tamilVW + "vw";
+          engEl.style.fontSize = engVW + "vw";
 
-        safety++;
+          safety++;
+        }
+      } else {
+        requestAnimationFrame(() => fitVerseBox(tamilEl, engEl, box, type, isSingle, verseCount, data));
       }
 
       // Apply offset AFTER auto-shrink has found the container bounds
@@ -324,7 +340,7 @@
         text.includes("தெச");
       const isLongText = text.length > 20;
 
-      let vw = (isSmallRef || (isMultiVerse && isLongText)) ? 4.2 : (isMultiVerse ? 4.8 : 5.5);
+      let vw = (isSmallRef || (isMultiVerse && isLongText)) ? 4.6 : (isMultiVerse ? 4.8 : 5.5);
       el.style.fontSize = vw + "vw";
 
       const refAreaEl = document.getElementById("referenceArea");
@@ -361,14 +377,29 @@
       if (!imgPath) return 'none';
       const clean = imgPath.replace(/\\/g, '/');
       if (clean.startsWith('http') || clean.startsWith('data:')) return `url("${clean}")`;
-      if (clean.startsWith('templates/') || clean.startsWith('/templates/') || clean.startsWith('wallpapers/') || clean.startsWith('/wallpapers/')) {
-        const tPath = clean.replace(/^\//, '');
+
+      let normalized = clean.replace(/^\//, '');
+      if (normalized.startsWith('public/')) {
+        normalized = normalized.slice('public/'.length);
+      } else if (normalized.startsWith('dist/')) {
+        normalized = normalized.slice('dist/'.length);
+      }
+
+      if (normalized.startsWith('templates/') || normalized.startsWith('wallpapers/')) {
         if (window.location.protocol === 'blob:') {
-          return `url("/${tPath}")`;
-        } else if (window.location.href.includes('/dist/electron/') || window.location.href.includes('/app.asar/')) {
-          return `url("../${tPath}")`;
+          return `url("/${normalized}")`;
+        }
+        const isPackaged =
+          window.location.search.includes('isPackaged=1') ||
+          window.location.href.includes('app.asar') ||
+          window.location.href.includes('/resources/') ||
+          window.location.href.includes('\\resources\\') ||
+          Boolean(window.presentationAPI && window.presentationAPI.isPackaged);
+
+        if (isPackaged) {
+          return `url("../dist/${normalized}")`;
         } else {
-          return `url("../public/${tPath}")`;
+          return `url("../public/${normalized}")`;
         }
       }
       if (!clean.startsWith('file:///')) return `url("file:///${clean}")`;
@@ -389,16 +420,17 @@
 
       // Guard blank / null presentation
       if (!data || data.isBlank) {
-        if (exitButton) exitButton.hidden = !(data && data.showExitControl);
+        if (exitButton) {
+          const showExit = Boolean(data && data.showExitControl && (data.presentationLayout === "fullscreen" || data.isBlank));
+          exitButton.hidden = !showExit;
+          exitButton.style.display = showExit ? "flex" : "none";
+        }
         if (ref) ref.innerText = "";
         if (tamil) tamil.innerText = "";
         if (eng) eng.innerText = "";
         if (watermark) watermark.innerText = "";
-        if (bgLayer) {
-          bgLayer.style.backgroundImage = "none";
-          bgLayer.style.backgroundColor = "#000000";
-        }
-        window.bgCache = { type: 'black', val: null, layout: 'fullscreen' };
+        const settings = (data && data.settings) || data || {};
+        applyFullscreenBackground(bgLayer, settings, getSafeBgUrl);
         document.body.classList.add('ready');
         return;
       }
@@ -410,7 +442,11 @@
       }
 
       // Show exit button only when presentation covers the primary display
-      if (exitButton) exitButton.hidden = !(data.showExitControl && data.presentationLayout === "fullscreen");
+      if (exitButton) {
+        const showExit = Boolean(data && data.showExitControl && data.presentationLayout === "fullscreen");
+        exitButton.hidden = !showExit;
+        exitButton.style.display = showExit ? "flex" : "none";
+      }
 
       document.body.classList.add('ready');
       document.body.style.opacity = ''; // reset if it was faded out
@@ -452,6 +488,21 @@
       if (watermark) {
         watermark.innerText = data.customWatermark || '';
         watermark.style.color = textColor;
+        watermark.style.opacity = data.watermarkOpacity !== undefined ? String(data.watermarkOpacity) : '1';
+      }
+
+      // Reference underline color & opacity
+      if (ref) {
+        const hex = (data.refUnderlineColor || '#b4b4b4').replace('#', '');
+        const alpha = data.refUnderlineOpacity !== undefined ? Number(data.refUnderlineOpacity) : 0.92;
+        if (/^[0-9a-fA-F]{6}$/.test(hex)) {
+          const r = parseInt(hex.slice(0, 2), 16);
+          const g = parseInt(hex.slice(2, 4), 16);
+          const b = parseInt(hex.slice(4, 6), 16);
+          ref.style.textDecorationColor = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+        } else {
+          ref.style.textDecorationColor = data.refUnderlineColor || '#b4b4b4ec';
+        }
       }
 
       // Transition
@@ -466,7 +517,7 @@
       if (data.enableTransition) {
         // Fade OUT content only
         contentLayers.forEach(l => {
-          l.style.transition = 'opacity 0.04s ease-out';
+          l.style.transition = 'opacity 0.15s ease-out';
           l.style.opacity = '0';
         });
 
@@ -474,11 +525,11 @@
           applyBibleContent(data, ref, refArea, tamil, eng, box, verseArea);
 
           contentLayers.forEach(l => {
-            l.style.transition = 'opacity 0.06s ease-in';
+            l.style.transition = 'opacity 0.22s ease-in';
             l.style.opacity = '1';
           });
           window.activeTransition = null;
-        }, 50);
+        }, 160);
       } else {
         contentLayers.forEach(l => {
           l.style.transition = '';
@@ -558,8 +609,8 @@
       fitReference(ref, data);
 
       const type = getVerseType(
-        data.tamilText ? data.tamilText.replace(/<[^>]*>/g, "") : "",
-        data.englishText ? data.englishText.replace(/<[^>]*>/g, "") : "",
+        data.tamilEnabled !== false && data.tamilText ? data.tamilText.replace(/<[^>]*>/g, "") : "",
+        data.englishEnabled !== false && data.englishText ? data.englishText.replace(/<[^>]*>/g, "") : "",
       );
       const isSingle = isSingleVerse(indexStr);
 
@@ -609,6 +660,17 @@
       if (data.presentationLayout === 'lowerThird') {
         fitLowerThirdTamil(tamil, box, data, eng);
       } else {
+        if (data.isPrimaryDisplay || window.innerHeight <= 800) {
+          refArea.style.height = "auto";
+          refArea.style.minHeight = "5%";
+          refArea.style.alignItems = "flex-start";
+          refArea.style.paddingTop = "2.5vh";
+          refArea.style.paddingBottom = "0.8vh";
+        } else {
+          refArea.style.alignItems = "center";
+          refArea.style.paddingTop = "3.5vh";
+          refArea.style.paddingBottom = "0.8vh";
+        }
         fitVerseBox(tamil, eng, box, type, isSingle, verseCount, data);
       }
 
@@ -633,6 +695,11 @@
     })();
 
     const exitBtn = document.getElementById("presentationExit");
+    const urlParams = new URLSearchParams(window.location.search);
+    if (exitBtn && urlParams.get("isPrimary") === "0") {
+      exitBtn.hidden = true;
+      exitBtn.style.display = "none";
+    }
     if (exitBtn) {
       exitBtn.addEventListener("click", () => {
         document.body.style.transition = "opacity 0.15s ease-out";

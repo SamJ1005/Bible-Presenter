@@ -93,29 +93,35 @@ function applyLowerThirdBackground(bgLayer, data, getSafeBgUrl) {
   }
 
   const layout = 'lowerThird';
+  const ltBgType = data.lowerThirdBgType || (data.lowerThirdBgImage ? 'image' : 'transparent');
+  const rawOpacity = data.lowerThirdBgOpacity !== undefined ? Number(data.lowerThirdBgOpacity) : 1;
+  const ltOpacity = Math.max(0, Math.min(1, Number.isFinite(rawOpacity) ? rawOpacity : 1));
 
-  if (data.lowerThirdBgImage) {
+  bgLayer.style.top = 'auto';
+  bgLayer.style.bottom = '0vh';
+  bgLayer.style.height = '20vh';
+  bgLayer.style.backgroundSize = '100% 100%';
+  bgLayer.style.backgroundPosition = 'center';
+
+  if (ltBgType === 'image' && data.lowerThirdBgImage) {
     if (window.bgCache.type !== 'lowerThirdImage' || window.bgCache.val !== data.lowerThirdBgImage || window.bgCache.layout !== layout) {
       bgLayer.style.backgroundImage = getSafeBgUrl(data.lowerThirdBgImage);
       bgLayer.style.backgroundColor = 'transparent';
-
-      bgLayer.style.top = 'auto';
-      bgLayer.style.bottom = '0vh';
-      bgLayer.style.height = '20vh';
-      bgLayer.style.backgroundSize = '100% 100%';
-      bgLayer.style.backgroundPosition = 'center';
-
       window.bgCache = { type: 'lowerThirdImage', val: data.lowerThirdBgImage, layout };
     }
+    bgLayer.style.opacity = String(ltOpacity);
+  } else if (ltBgType === 'color') {
+    const color = data.lowerThirdBgColor || '#000000';
+    if (window.bgCache.type !== 'lowerThirdColor' || window.bgCache.val !== color || window.bgCache.layout !== layout) {
+      bgLayer.style.backgroundImage = 'none';
+      bgLayer.style.backgroundColor = color;
+      window.bgCache = { type: 'lowerThirdColor', val: color, layout };
+    }
+    bgLayer.style.opacity = String(ltOpacity);
   } else {
     bgLayer.style.backgroundImage = 'none';
     bgLayer.style.backgroundColor = 'transparent';
-
-    bgLayer.style.top = 'auto';
-    bgLayer.style.bottom = '0vh';
-    bgLayer.style.height = '20vh';
-    bgLayer.style.backgroundSize = '100% 100%';
-
+    bgLayer.style.opacity = '1';
     window.bgCache = { type: 'transparent', val: null, layout };
   }
 
@@ -184,6 +190,8 @@ function applyFullscreenBackground(bgLayer, data, getSafeBgUrl) {
   if (!window.bgCache) {
     window.bgCache = { type: null, val: null, layout: null };
   }
+
+  bgLayer.style.opacity = '1';
 
   const bgType = data.presentationBgType || 'black';
   const layout = 'fullscreen';

@@ -18,7 +18,7 @@ export default function Header({
   const border = theme === "dark" ? "#555" : "#999";
 
   const tabActiveBg = theme === "dark" ? "#00ff99" : "#003399"; // tab highlight
-  const tabHoverBg = theme === "dark" ? "#838383bd" : "#d3d3d3ff"; // hover background
+  const tabHoverBg = theme === "dark" ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.06)"; // subtle hover background
 
   const isBibleTab = activeTab === "bible";
 
@@ -62,7 +62,6 @@ export default function Header({
             alignItems: "center",
             border: `1px solid ${border}`,
             borderRadius: "6px",
-            overflow: "hidden",
             boxSizing: "border-box",
             background: theme === "dark" ? "#0f0e0e" : "#ffffff",
           }}
@@ -207,7 +206,6 @@ function DarkInnerToggle({ theme, toggleTheme }) {
         alignItems: "center",
         justifyContent: "center",
         borderRadius: "50%",
-        outline: "none",
         transition: "transform 0.2s ease, opacity 0.2s ease",
         transform: hover ? "scale(1.12)" : "scale(1)",
         opacity: hover ? 1 : 0.92,
@@ -325,7 +323,6 @@ function PresentationHeaderButton({ onClick, title, theme, children }) {
         alignItems: "center",
         justifyContent: "center",
         transition: "background 0.2s ease, color 0.2s ease",
-        outline: "none",
       }}
     >
       {children}
@@ -451,19 +448,22 @@ function renderTab(
   const isActive = activeTab === id;
 
   return (
-    <div
+    <button
+      type="button"
       onClick={() => setActiveTab(id)}
       style={{
         padding: "5px 10px",
         cursor: "pointer",
         borderRadius: "6px",
-        fontSize: "16px",
-        fontWeight: isActive ? "600" : "500",
+        border: "none",
+        fontFamily: "inherit",
+        fontSize: "15px",
+        fontWeight: isActive ? "700" : "600",
 
         // ACTIVE TEXT COLOR
         color: isActive ? tabActiveText : normalText,
         background: "transparent",
-        transition: "0.2s",
+        transition: "background 0.15s ease, color 0.15s ease",
       }}
       onMouseEnter={(e) => {
         e.currentTarget.style.background = tabHoverBg;
@@ -473,6 +473,6 @@ function renderTab(
       }}
     >
       {label}
-    </div>
+    </button>
   );
 }

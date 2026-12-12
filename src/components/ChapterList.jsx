@@ -22,11 +22,41 @@ export default function ChapterList({ count = 0, selectedChapter, setSelectedCha
       <div style={{ flex: 1, minHeight: 0, border: "1px solid #aaa", borderRadius: "6px", overflow: "hidden", display: "flex", flexDirection: "column" }}>
         
         <div ref={chapterScrollRef} style={{flex: 1, minHeight: 0, overflowY: "auto", position: "relative", background: theme === "dark" ? "#0f0e0eff" : "#eee" }}>
-          {Array.from({ length: count }, (_, i) => i + 1).map((ch) => (
-            <div key={ch} className={`chapter-item ${ch === selectedChapter ? "selected" : ""}`} onClick={() => setSelectedChapter(ch)} style={{ padding: "4px", borderRadius: "4px", cursor: "pointer", background: ch === Number(selectedChapter) ? (theme === "dark" ? "#3acc9298" : "#c0d5ffff") : "transparent" }}>
-              {ch}
-            </div>
-          ))}
+          {Array.from({ length: count }, (_, i) => i + 1).map((ch, idx) => {
+            const isSelected = ch === Number(selectedChapter);
+            const isTabStop = isSelected || ((Number(selectedChapter) < 1 || Number(selectedChapter) > count) && idx === 0);
+            return (
+              <div
+                key={ch}
+                tabIndex={isTabStop ? 0 : -1}
+                role="button"
+                aria-pressed={isSelected}
+                className={`chapter-item ${ch === selectedChapter ? "selected" : ""}`}
+                onClick={() => setSelectedChapter(ch)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setSelectedChapter(ch);
+                  } else if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const nextCh = Math.min(count, ch + 1);
+                    setSelectedChapter(nextCh);
+                    e.currentTarget.nextElementSibling?.focus();
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const prevCh = Math.max(1, ch - 1);
+                    setSelectedChapter(prevCh);
+                    e.currentTarget.previousElementSibling?.focus();
+                  }
+                }}
+                style={{ padding: "4px", borderRadius: "4px", cursor: "pointer", background: isSelected ? (theme === "dark" ? "#3acc9298" : "#c0d5ffff") : "transparent" }}
+              >
+                {ch}
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>

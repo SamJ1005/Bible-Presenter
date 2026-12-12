@@ -142,10 +142,10 @@ export default function ChapterTable({
   const englishWidth = "44%";
 
   // Column definitions — order swaps based on primaryTranslation
-  const tamilCol = (vn, isSel, isHovered, canReport) => (
+  const tamilCol = (vn, isSel, isHovered, canReport, isRightCol) => (
     <td style={{
       width: tamilWidth,
-      padding: "12px 14px",
+      padding: isRightCol ? "12px 8px 12px 14px" : "12px 14px",
       borderBottom: `1px solid ${borderColor}`,
       fontFamily: "TamilBibleFont, sans-serif",
       position: "relative",
@@ -167,7 +167,7 @@ export default function ChapterTable({
             onReportVerse(selectedBook, selectedChapter, vn, "Tamil");
           }}
           style={{
-            position: 'absolute', bottom: '4px', right: '4px',
+            position: 'absolute', bottom: '4px', right: isRightCol ? '2px' : '4px',
             background: 'transparent', border: 'none', cursor: 'pointer',
             padding: '2px 4px', fontSize: '11px', fontWeight: 'bold', color: theme === 'dark' ? '#ccc' : '#666',
             opacity: isHovered ? 0.6 : 0, transition: 'opacity 0.15s', visibility: isHovered ? 'visible' : 'hidden'
@@ -181,10 +181,10 @@ export default function ChapterTable({
     </td>
   );
 
-  const englishCol = (vn, isSel, isHovered, canReport) => (
+  const englishCol = (vn, isSel, isHovered, canReport, isRightCol) => (
     <td style={{
       width: englishWidth,
-      padding: "12px 14px",
+      padding: isRightCol ? "12px 8px 12px 14px" : "12px 14px",
       borderBottom: `1px solid ${borderColor}`,
       position: "relative",
       verticalAlign: "top",
@@ -205,7 +205,7 @@ export default function ChapterTable({
             onReportVerse(selectedBook, selectedChapter, vn, "NKJV");
           }}
           style={{
-            position: 'absolute', bottom: '4px', right: '4px',
+            position: 'absolute', bottom: '4px', right: isRightCol ? '2px' : '4px',
             background: 'transparent', border: 'none', cursor: 'pointer',
             padding: '2px 4px', fontSize: '11px', fontWeight: 'bold', color: theme === 'dark' ? '#ccc' : '#666',
             opacity: isHovered ? 0.6 : 0, transition: 'opacity 0.15s', visibility: isHovered ? 'visible' : 'hidden'
@@ -241,22 +241,20 @@ export default function ChapterTable({
             <col style={{ width: englishWidth }} />
           </>
         )}
-        <col style={{ width: "28px" }} />
       </colgroup>
       <thead>
         <tr>
           {primaryIsEnglish ? (
             <>
               <th style={{ padding: "8px 14px", borderBottom: `1px solid ${borderColor}`, textAlign: "left", width: englishWidth }}>English (NKJV)</th>
-              <th style={{ padding: "8px 14px", borderBottom: `1px solid ${borderColor}`, textAlign: "left", width: tamilWidth }}>Tamil</th>
+              <th style={{ padding: "8px 8px 8px 14px", borderBottom: `1px solid ${borderColor}`, textAlign: "left", width: tamilWidth }}>Tamil</th>
             </>
           ) : (
             <>
               <th style={{ padding: "8px 14px", borderBottom: `1px solid ${borderColor}`, textAlign: "left", width: tamilWidth }}>Tamil</th>
-              <th style={{ padding: "8px 14px", borderBottom: `1px solid ${borderColor}`, textAlign: "left", width: englishWidth }}>English (NKJV)</th>
+              <th style={{ padding: "8px 8px 8px 14px", borderBottom: `1px solid ${borderColor}`, textAlign: "left", width: englishWidth }}>English (NKJV)</th>
             </>
           )}
-          <th style={{ padding: "8px 2px", borderBottom: `1px solid ${borderColor}`, width: 28, textAlign: "center" }}></th>
         </tr>
       </thead>
       <tbody>
@@ -298,9 +296,35 @@ export default function ChapterTable({
           return (
             <tr
               key={vn}
+              className="chapter-table-row"
+              tabIndex={(isSel || (!verseNums.some(x => Number(x) === Number(selectedVerse)) && Number(vn) === Number(verseNums[0]))) ? 0 : -1}
               ref={(el) => (rowRefs.current[vn] = el)}
               data-vn={vn}
               onClick={() => handleRowClick(vn)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  handleRowClick(vn);
+                } else if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const nextRow = e.currentTarget.nextElementSibling;
+                  if (nextRow) {
+                    const nextVn = Number(nextRow.getAttribute("data-vn"));
+                    if (!Number.isNaN(nextVn)) setSelectedVerse(nextVn);
+                    nextRow.focus();
+                  }
+                } else if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const prevRow = e.currentTarget.previousElementSibling;
+                  if (prevRow) {
+                    const prevVn = Number(prevRow.getAttribute("data-vn"));
+                    if (!Number.isNaN(prevVn)) setSelectedVerse(prevVn);
+                    prevRow.focus();
+                  }
+                }
+              }}
               onMouseEnter={() => setHoveredRow(vn)}
               onMouseLeave={() => setHoveredRow(null)}
               style={{
@@ -311,49 +335,45 @@ export default function ChapterTable({
               }}
             >
               {primaryIsEnglish ? (
-                <>{englishCol(vn, isSel, isHovered, canReport)}{tamilCol(vn, isSel, isHovered, canReport)}</>
+                <>{englishCol(vn, isSel, isHovered, canReport, false)}{tamilCol(vn, isSel, isHovered, canReport, true)}</>
               ) : (
-                <>{tamilCol(vn, isSel, isHovered, canReport)}{englishCol(vn, isSel, isHovered, canReport)}</>
+                <>{tamilCol(vn, isSel, isHovered, canReport, false)}{englishCol(vn, isSel, isHovered, canReport, true)}</>
               )}
-              {/* Report / Issue indicator column */}
-              <td style={{
-                padding: '4px 2px',
-                borderBottom: `1px solid ${borderColor}`,
-                verticalAlign: 'middle',
-                textAlign: 'center',
-                width: 28,
-              }}>
-                {showDot && (
-                  <span
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (dotStatus === 'resolved') {
-                        dismissResolvedFeedback(unseenResolvedReports.map(r => r.id));
-                      }
-                    }}
-                    title={
-                      dotStatus === 'resolved'
-                        ? `${unseenResolvedReports.length} issue(s) resolved (click to dismiss)`
-                        : `${issueData.count} issue(s) — ${dotStatus}`
+              {showDot && (
+                <span
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (dotStatus === 'resolved') {
+                      dismissResolvedFeedback(unseenResolvedReports.map(r => r.id));
                     }
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      width: '20px',
-                      height: '20px',
-                      borderRadius: '50%',
-                      background: ISSUE_DOT[dotStatus] || '#ffc107',
-                      color: '#000',
-                      fontSize: '11px',
-                      fontWeight: 700,
-                      cursor: dotStatus === 'resolved' ? 'pointer' : 'default',
-                    }}
-                  >
-                    {dotStatus === 'resolved' ? '✓' : issueData.count}
-                  </span>
-                )}
-              </td>
+                  }}
+                  title={
+                    dotStatus === 'resolved'
+                      ? `${unseenResolvedReports.length} issue(s) resolved (click to dismiss)`
+                      : `${issueData.count} issue(s) — ${dotStatus}`
+                  }
+                  style={{
+                    position: 'absolute',
+                    top: '8px',
+                    right: '6px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    width: '18px',
+                    height: '18px',
+                    borderRadius: '50%',
+                    background: ISSUE_DOT[dotStatus] || '#ffc107',
+                    color: '#000',
+                    fontSize: '10px',
+                    fontWeight: 700,
+                    cursor: dotStatus === 'resolved' ? 'pointer' : 'default',
+                    zIndex: 2,
+                    boxShadow: '0 1px 4px rgba(0,0,0,0.3)',
+                  }}
+                >
+                  {dotStatus === 'resolved' ? '✓' : issueData.count}
+                </span>
+              )}
             </tr>
           );
         })}

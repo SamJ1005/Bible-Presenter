@@ -31,7 +31,19 @@ const PrelistFileCard = ({ item, theme, isActive, handlePresent, handleItemClick
   return (
     <div
       key={item.id}
+      tabIndex={0}
+      role="button"
       ref={el => itemRefs.current[item.id] = el}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          if (hasCopiedItem) {
+            pasteContent?.(item.id);
+          } else {
+            triggerPresent({ isPlaying: false });
+          }
+        }
+      }}
       onClick={() => {
         if (hasCopiedItem) {
           pasteContent?.(item.id);

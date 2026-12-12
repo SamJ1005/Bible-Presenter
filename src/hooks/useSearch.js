@@ -24,7 +24,7 @@ export default function useSearch({
   // Add more if you use other abbreviations
   const commonAbbr = {
     pp: "Philippians",
-    phl: "Philemon",
+    pmn: "Philemon",
     jd: "Jude",
     jn: "John",
     mt: "Matthew",
@@ -220,8 +220,8 @@ export default function useSearch({
   }
 
   // ---------- main handler ----------
-  async function handleSearch(customSuccessAction = null) {
-    const parsed = parseReference(search);
+  async function handleSearch(customSuccessAction = null, queryOverride = null) {
+    const parsed = parseReference(queryOverride !== null ? queryOverride : search);
     if (!parsed)
       return error("Invalid format — try: Genesis 1:1 or Gen3 16 or 1sam3 4");
 

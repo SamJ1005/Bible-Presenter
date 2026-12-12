@@ -627,6 +627,14 @@ const CheckIcon = ({ size = 14 }) => (
             return (
               <div
                 key={cloudId}
+                tabIndex={localQueue ? 0 : -1}
+                role={localQueue ? "button" : undefined}
+                onKeyDown={(e) => {
+                  if (localQueue && !isActive && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    switchQueue(cloudId);
+                  }
+                }}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
