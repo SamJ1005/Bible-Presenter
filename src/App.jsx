@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState, useCallback } from "react";
+import React, { useRef, useEffect, useState, useCallback, useMemo } from "react";
 import { Toaster, toast } from "react-hot-toast";
 import { saveMemory, loadMemory } from "./hooks/useLocalMemory";
 import { db, auth } from './firebase';
@@ -25,6 +25,8 @@ import ReportVerseDialog from "./components/ReportVerseDialog";
 import BibleMaintenance from "./components/BibleMaintenance";
 import UpdateNotificationModal from "./components/UpdateNotificationModal";
 import { isMaintenanceAllowed } from "./utils/maintenanceAuth";
+import { getTamilBookName } from "./utils/bibleBooks";
+import { toStreamableMediaUrl } from "./utils/mediaUrl";
 
 const CLOUDINARY_CLOUD_NAME = "dojyn0gux";
 const CLOUDINARY_UPLOAD_PRESET = "bible_app";
@@ -1103,6 +1105,73 @@ export default function App() {
     resetFontOffsets,
   ]);
 
+  const handleNextBible = useCallback(() => {
+    setIsBlankMode(false);
+    const source = nkjvData || englishBible;
+    if (!source) return;
+    const book = source.books.find((b) => b.name === selectedBook);
+    if (!book) return;
+    const chIndex = book.chapters.findIndex((c) => +c.chapter === +selectedChapter);
+    const chObj = book.chapters[chIndex];
+    if (!chObj) return;
+
+    let nextV = Number(selectedVerse) + 1;
+    let nextC = selectedChapter;
+
+    if (nextV > chObj.verses.length) {
+      if (chIndex < book.chapters.length - 1) {
+        nextC = +book.chapters[chIndex + 1].chapter;
+        nextV = 1;
+      } else {
+        return;
+      }
+    }
+
+    setSelectedChapter(nextC);
+    setSelectedVerse(nextV);
+    presentationOpenedRef.current = true;
+    resetFontOffsets();
+    sendToPresentation({
+      selectedBook,
+      selectedChapter: nextC,
+      selectedVerse: nextV,
+      settings: zeroedSettings(settings),
+    });
+  }, [selectedBook, selectedChapter, selectedVerse, nkjvData, englishBible, sendToPresentation, settings, zeroedSettings, resetFontOffsets]);
+
+  const handlePrevBible = useCallback(() => {
+    setIsBlankMode(false);
+    const source = nkjvData || englishBible;
+    if (!source) return;
+    const book = source.books.find((b) => b.name === selectedBook);
+    if (!book) return;
+    const chIndex = book.chapters.findIndex((c) => +c.chapter === +selectedChapter);
+
+    let prevV = Number(selectedVerse) - 1;
+    let prevC = selectedChapter;
+
+    if (prevV < 1) {
+      if (chIndex > 0) {
+        const prevCh = book.chapters[chIndex - 1];
+        prevC = +prevCh.chapter;
+        prevV = prevCh.verses.length || 1;
+      } else {
+        return;
+      }
+    }
+
+    setSelectedChapter(prevC);
+    setSelectedVerse(prevV);
+    presentationOpenedRef.current = true;
+    resetFontOffsets();
+    sendToPresentation({
+      selectedBook,
+      selectedChapter: prevC,
+      selectedVerse: prevV,
+      settings: zeroedSettings(settings),
+    });
+  }, [selectedBook, selectedChapter, selectedVerse, nkjvData, englishBible, sendToPresentation, settings, zeroedSettings, resetFontOffsets]);
+
   // ---- navigation (arrow keys, external prev/next)
   useNavigation({
     selectedBook,
@@ -1417,9 +1486,19 @@ export default function App() {
     };
   }, [handleNext, handlePrev]);
 
-  // Sync Bible state to OBS Dock server
+  // Sync Bible & active Playlist state to OBS Dock server
   const obsChapterCount = chapterCountForSelectedBook();
   const obsVerseCount = verseCountForSelectedChapter();
+  const obsPlaylistItems = useMemo(() => (
+    (prelistedItems || []).map((it) => ({
+      id: it.id,
+      type: it.type || "bible",
+      label: it.type === "file"
+        ? (it.name || "Media")
+        : (it.type === "custom" ? (it.title || "Custom Slide") : `${it.book} ${it.chapter}:${it.verse}`),
+    }))
+  ), [prelistedItems]);
+
   useEffect(() => {
     if (!window.api?.updateObsState) return;
     window.api.updateObsState({
@@ -1429,8 +1508,98 @@ export default function App() {
       selectedVerse,
       chapterCount: obsChapterCount,
       verseCount: obsVerseCount,
+      playlistName: activeQueueInfo?.name || "Playlist",
+      playlistActiveId: prelistActiveId,
+      playlistItems: obsPlaylistItems,
     });
-  }, [booksList, selectedBook, selectedChapter, selectedVerse, obsChapterCount, obsVerseCount]);
+  }, [
+    booksList,
+    selectedBook,
+    selectedChapter,
+    selectedVerse,
+    obsChapterCount,
+    obsVerseCount,
+    activeQueueInfo?.name,
+    prelistActiveId,
+    obsPlaylistItems,
+  ]);
+
+  const presentObsPlaylistItem = useCallback((item) => {
+    if (!item) return;
+    setIsBlankMode(false);
+    setPrelistActiveId(item.id);
+
+    if (item.type === "file") {
+      const streamUrl = toStreamableMediaUrl(
+        item.url || item.imageUrl || item.localUrl || item.localPreview,
+        item.path
+      );
+      sendToPresentation({
+        viewMode: "prelist",
+        type: "file",
+        fileData: {
+          url: streamUrl,
+          fileType: item.fileType,
+          name: item.name,
+          localPreview: streamUrl,
+        },
+        currentTime: item.currentTime || 0,
+        isPlaying: item.isPlaying === true,
+        volume: item.volume !== undefined ? item.volume : 1,
+        isMuted: item.isMuted !== undefined ? item.isMuted : false,
+        isLooping: item.isLooping === true,
+        settings,
+      });
+      return;
+    }
+
+    if (item.type === "custom") {
+      sendToPresentation({
+        viewMode: "prelist",
+        type: "custom",
+        customHtml: item.customHtml || "",
+        customFontSize: item.customFontSize || "7vw",
+        settings,
+      });
+      return;
+    }
+
+    const verseCount = item.versesPayload?.length || (String(item.verse || "").split(",").length > 1 ? String(item.verse || "").split(",").length : 1);
+    const effectiveLangMode = item.languageMode || (verseCount >= 3 ? "tamil" : "both");
+    const isEnglishDisabled = effectiveLangMode === "tamil" || item.showEnglish === false;
+    const isTamilDisabled = effectiveLangMode === "english" || item.showTamil === false;
+
+    let finalTamil = item.tamilHtml || item.tamilText || "";
+    if (!finalTamil && item.isMulti && item.versesPayload?.length) {
+      finalTamil = item.versesPayload.map((v) => `${v.v}. ${v.tam}`).join("<br/>");
+    } else if (!finalTamil && getTamilVerse) {
+      finalTamil = getTamilVerse(item.book, item.chapter, item.verse);
+    }
+
+    let finalEnglish = item.englishHtml || "";
+    if (!finalEnglish && item.isMulti && item.versesPayload?.length) {
+      finalEnglish = item.versesPayload.map((v) => `${v.v}. ${v.eng}`).join("<br/>");
+    } else if (!finalEnglish && getEnglishVerse) {
+      finalEnglish = getEnglishVerse(item.book, item.chapter, item.verse);
+    }
+
+    const tamilName = getTamilBookName(item.book);
+    sendToPresentation({
+      selectedBook: item.book,
+      selectedChapter: item.chapter,
+      selectedVerse: item.verse,
+      tamilText: isTamilDisabled ? "" : finalTamil,
+      englishText: isEnglishDisabled ? "" : finalEnglish,
+      settings: {
+        ...settings,
+        isEnglishEnabled: isEnglishDisabled ? false : settings?.isEnglishEnabled,
+        isTamilEnabled: isTamilDisabled ? false : settings?.isTamilEnabled,
+      },
+      index: `${tamilName} (${item.book}) ${item.chapter}:${item.verse}`,
+      viewMode: "prelist",
+      fontSizeOffset: item.fontSizeOffset || 0,
+    });
+  }, [settings, sendToPresentation, getTamilVerse, getEnglishVerse]);
 
   // Handle commands coming from OBS Dock
   useEffect(() => {
@@ -1453,14 +1622,23 @@ export default function App() {
           selectedVerse: v,
           settings: zeroedSettings ? zeroedSettings(settings) : settings,
         });
+      } else if (action.type === "selectPlaylistItem" && action.id) {
+        const found = (prelistedItems || []).find((it) => it.id === action.id);
+        if (found) presentObsPlaylistItem(found);
+      } else if (action.type === "prevPlaylistItem" || action.type === "nextPlaylistItem") {
+        const items = prelistedItems || [];
+        if (items.length === 0) return;
+        const idx = items.findIndex((it) => it.id === prelistActiveId);
+        let nextIdx = idx === -1 ? 0 : (action.type === "nextPlaylistItem" ? Math.min(items.length - 1, idx + 1) : Math.max(0, idx - 1));
+        presentObsPlaylistItem(items[nextIdx]);
       } else if (action.type === "search" && action.query) {
         setIsBlankMode(false);
         setSearch(action.query);
         handleSearch(null, action.query);
       } else if (action.type === "prevVerse") {
-        handlePrev();
+        handlePrevBible();
       } else if (action.type === "nextVerse") {
-        handleNext();
+        handleNextBible();
       } else if (action.type === "closePresentation") {
         handleClosePresentation();
       }
@@ -1474,14 +1652,17 @@ export default function App() {
     resetFontOffsets,
     sendToPresentation,
     handleSearch,
-    handlePrev,
-    handleNext,
+    handlePrevBible,
+    handleNextBible,
     handleClosePresentation,
     setSelectedBook,
     setSelectedChapter,
     setSelectedVerse,
     setSearch,
     addToRecent,
+    prelistedItems,
+    prelistActiveId,
+    presentObsPlaylistItem,
   ]);
 
   return (

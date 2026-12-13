@@ -752,12 +752,12 @@
           eng.style.fontSize = engVW + "vw";
 
           // Auto-shrink to fit screen
-          if (box.clientHeight > 0 && box.clientWidth > 0) {
+          if (box.clientHeight > 50 && box.clientWidth > 50) {
             let safety = 0;
             while (
-              (box.scrollHeight > box.clientHeight ||
-                (tamil.style.display !== 'none' && tamil.scrollWidth > box.clientWidth) ||
-                (eng.style.display !== 'none' && eng.scrollWidth > box.clientWidth)) &&
+              (box.scrollHeight > box.clientHeight + 2 ||
+                (tamil.style.display !== 'none' && tamil.scrollWidth > box.clientWidth + 2) ||
+                (eng.style.display !== 'none' && eng.scrollWidth > box.clientWidth + 2)) &&
               (tamilEnabled ? tamilVW > preset.min : engVW > preset.min) &&
               safety < 120
             ) {
@@ -802,18 +802,18 @@
 
       if (settings.enableTransition) {
         contentLayers.forEach(l => {
-          l.style.transition = "opacity 0.15s ease-out";
+          l.style.transition = "opacity 0.09s ease-out";
           l.style.opacity = "0";
         });
 
         window.activeTransition = setTimeout(() => {
           applyContent();
           contentLayers.forEach(l => {
-            l.style.transition = "opacity 0.22s ease-in";
+            l.style.transition = "opacity 0.14s ease-in";
             l.style.opacity = "1";
           });
           window.activeTransition = null;
-        }, 160);
+        }, 95);
       } else {
         contentLayers.forEach(l => {
           l.style.transition = "";

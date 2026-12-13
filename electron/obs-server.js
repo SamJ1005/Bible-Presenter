@@ -46,6 +46,9 @@ function createObsServer({ app, getMainWin }) {
     verseCount: 31,
     search: "",
     isPresenting: false,
+    playlistName: "Playlist",
+    playlistActiveId: null,
+    playlistItems: [],
   };
 
   const isTokenValid = (req, reqUrl) => {
@@ -108,6 +111,31 @@ function createObsServer({ app, getMainWin }) {
     letter-spacing: 0.4px;
     color: #00ff99;
     white-space: nowrap;
+  }
+  .dock-tabs {
+    display: flex;
+    gap: 6px;
+    padding: 6px 10px 0 10px;
+    flex-shrink: 0;
+  }
+  .dock-tab {
+    flex: 1;
+    padding: 6px 8px;
+    border-radius: 6px;
+    border: 1px solid #333;
+    background: #141414;
+    color: #bbb;
+    font-size: 13px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+  .dock-tab.active {
+    background: rgba(0, 255, 153, 0.14);
+    border-color: rgba(0, 255, 153, 0.5);
+    color: #00ff99;
+    font-weight: 700;
   }
   .list-panel {
     flex: 1;
@@ -309,6 +337,12 @@ function createObsServer({ app, getMainWin }) {
       <span class="brand">Scripture Screen</span>
     </div>
 
+    <!-- Bible / Playlist Switcher -->
+    <div class="dock-tabs">
+      <button id="tabBible" class="dock-tab active" type="button">Bible</button>
+      <button id="tabPlaylist" class="dock-tab" type="button">Playlist</button>
+    </div>
+
     <!-- Below it: Drill-down Book -> Chapter -> Verse -->
     <div class="list-panel">
       <div class="list-header">
@@ -343,6 +377,7 @@ function createObsServer({ app, getMainWin }) {
   const params = new URLSearchParams(window.location.search);
   let token = params.get("token") || "";
   let viewLevel = "books"; // "books" | "chapters" | "verses"
+  let dockMode = "bible"; // "bible" | "playlist"
   let latestState = null;
 
   async function api(path, opts = {}) {
@@ -366,7 +401,28 @@ function createObsServer({ app, getMainWin }) {
     const backBtn = document.getElementById("backBtn");
     const listBody = document.getElementById("listBody");
 
-    if (viewLevel === "books") {
+    if (dockMode === "playlist") {
+      titleEl.textContent = st.playlistName || "Playlist";
+      backBtn.style.display = "none";
+      listBody.innerHTML = "";
+      const items = st.playlistItems || [];
+      if (items.length === 0) {
+        const empty = document.createElement("div");
+        empty.style.cssText = "padding:14px 10px; font-size:12px; color:#777; text-align:center;";
+        empty.textContent = "No items in selected playlist";
+        listBody.appendChild(empty);
+      } else {
+        items.forEach((it) => {
+          const d = document.createElement("div");
+          d.className = "item" + (it.id === st.playlistActiveId ? " selected" : "");
+          d.textContent = it.label;
+          d.onclick = () => {
+            sendAction({ type: "selectPlaylistItem", id: it.id });
+          };
+          listBody.appendChild(d);
+        });
+      }
+    } else if (viewLevel === "books") {
       titleEl.textContent = "Books";
       backBtn.style.display = "none";
       listBody.innerHTML = "";
@@ -436,6 +492,18 @@ function createObsServer({ app, getMainWin }) {
       try { renderState(JSON.parse(ev.data)); } catch {}
     };
 
+    const tabBible = document.getElementById("tabBible");
+    const tabPlaylist = document.getElementById("tabPlaylist");
+    const setMode = (mode) => {
+      dockMode = mode;
+      tabBible.classList.toggle("active", mode === "bible");
+      tabPlaylist.classList.toggle("active", mode === "playlist");
+      if (latestState) renderState(latestState);
+      api("/api/state").then(renderState).catch(() => {});
+    };
+    tabBible.onclick = () => setMode("bible");
+    tabPlaylist.onclick = () => setMode("playlist");
+
     document.getElementById("backBtn").onclick = () => {
       if (viewLevel === "verses") viewLevel = "chapters";
       else viewLevel = "books";
@@ -451,8 +519,8 @@ function createObsServer({ app, getMainWin }) {
       if (e.key === "Enter") doSearch();
     });
     document.getElementById("searchBtn").onclick = doSearch;
-    document.getElementById("prevBtn").onclick = () => sendAction({ type: "prevVerse" });
-    document.getElementById("nextBtn").onclick = () => sendAction({ type: "nextVerse" });
+    document.getElementById("prevBtn").onclick = () => sendAction({ type: dockMode === "playlist" ? "prevPlaylistItem" : "prevVerse" });
+    document.getElementById("nextBtn").onclick = () => sendAction({ type: dockMode === "playlist" ? "nextPlaylistItem" : "nextVerse" });
     document.getElementById("closeBtn").onclick = () => sendAction({ type: "closePresentation" });
   }
 
@@ -495,7 +563,10 @@ function createObsServer({ app, getMainWin }) {
         if (isTokenValid(req, reqUrl)) {
           res.setHeader("Set-Cookie", `obs_token=${encodeURIComponent(config.password)}; Path=/; HttpOnly; SameSite=Lax`);
         }
-        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        res.writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store, no-cache, must-revalidate",
+        });
         res.end(getDockHtml());
         return;
       }

@@ -293,12 +293,12 @@
       engEl.style.fontSize = engVW + "vw";
 
       // Always auto-shrink to fit screen - Bible tab must fit all text
-      if (box.clientHeight > 0 && box.clientWidth > 0) {
+      if (box.clientHeight > 50 && box.clientWidth > 50) {
         let safety = 0;
         while (
-          (box.scrollHeight > box.clientHeight ||
-            (tamilEl.style.display !== 'none' && tamilEl.scrollWidth > box.clientWidth) ||
-            (engEl.style.display !== 'none' && engEl.scrollWidth > box.clientWidth)) &&
+          (box.scrollHeight > box.clientHeight + 2 ||
+            (tamilEl.style.display !== 'none' && tamilEl.scrollWidth > box.clientWidth + 2) ||
+            (engEl.style.display !== 'none' && engEl.scrollWidth > box.clientWidth + 2)) &&
           (isTamilOn ? tamilVW > preset.min : engVW > preset.min) &&
           safety < 120
         ) {
@@ -517,7 +517,7 @@
       if (data.enableTransition) {
         // Fade OUT content only
         contentLayers.forEach(l => {
-          l.style.transition = 'opacity 0.15s ease-out';
+          l.style.transition = 'opacity 0.09s ease-out';
           l.style.opacity = '0';
         });
 
@@ -525,11 +525,11 @@
           applyBibleContent(data, ref, refArea, tamil, eng, box, verseArea);
 
           contentLayers.forEach(l => {
-            l.style.transition = 'opacity 0.22s ease-in';
+            l.style.transition = 'opacity 0.14s ease-in';
             l.style.opacity = '1';
           });
           window.activeTransition = null;
-        }, 160);
+        }, 95);
       } else {
         contentLayers.forEach(l => {
           l.style.transition = '';
@@ -683,6 +683,31 @@
       const boxWidth = box.clientWidth;
       fixWordOverflow(tamil, boxWidth);
       fixWordOverflow(eng, boxWidth);
+
+      window._lastFitArgs = { tamil, eng, box, type, isSingle, verseCount, data, ref };
+    }
+
+    // Re-fit if window finishes entering kiosk/fullscreen or fonts finish loading
+    let _resizeFitTimer = null;
+    window.addEventListener('resize', () => {
+      if (!window._lastFitArgs) return;
+      clearTimeout(_resizeFitTimer);
+      _resizeFitTimer = setTimeout(() => {
+        const a = window._lastFitArgs;
+        if (a && a.data && a.data.presentationLayout !== 'lowerThird') {
+          fitReference(a.ref, a.data);
+          fitVerseBox(a.tamil, a.eng, a.box, a.type, a.isSingle, a.verseCount, a.data);
+        }
+      }, 60);
+    });
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        const a = window._lastFitArgs;
+        if (a && a.data && a.data.presentationLayout !== 'lowerThird') {
+          fitReference(a.ref, a.data);
+          fitVerseBox(a.tamil, a.eng, a.box, a.type, a.isSingle, a.verseCount, a.data);
+        }
+      });
     }
 
     /* ---------- ELECTRON API ---------- */
