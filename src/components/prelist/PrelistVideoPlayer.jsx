@@ -446,7 +446,7 @@ export default function PrelistVideoPlayer({ src, rawPath, name, theme, item, is
         ref={videoRef}
         src={resolvedSrc}
         key={resolvedSrc}
-        preload="auto"
+        preload="metadata"
         muted={true}
         playsInline
         loop={isLooping}

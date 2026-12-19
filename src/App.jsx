@@ -27,6 +27,7 @@ import UpdateNotificationModal from "./components/UpdateNotificationModal";
 import { isMaintenanceAllowed } from "./utils/maintenanceAuth";
 import { getTamilBookName } from "./utils/bibleBooks";
 import { toStreamableMediaUrl } from "./utils/mediaUrl";
+import { SantaHat, SnowBorder, ChristmasSnowfall } from "./components/ChristmasDecor";
 
 const CLOUDINARY_CLOUD_NAME = "dojyn0gux";
 const CLOUDINARY_UPLOAD_PRESET = "bible_app";
@@ -1676,6 +1677,7 @@ export default function App() {
         fontFamily: "arial rounded mt",
       }}
     >
+      <ChristmasSnowfall theme={theme} />
       <Toaster position="top-right" />
       {/* HEADER BAR */}
       <Header
@@ -1740,11 +1742,31 @@ export default function App() {
                     background: theme === "dark" ? "#121212" : "#f8f8f8",
                     border: theme === "dark" ? "1px solid #444" : "1px solid #ccc",
                     boxSizing: "border-box",
-                    overflow: "hidden",
+                    position: "relative",
+                    overflow: "visible",
                     transition: "border-color 0.2s ease, box-shadow 0.2s ease",
                   }}
                   className="search-container"
                 >
+                  <SantaHat
+                    size={27}
+                    style={{
+                      position: "absolute",
+                      top: "-14px",
+                      right: "-6px",
+                      transform: "rotate(15deg)",
+                      zIndex: 4,
+                    }}
+                  />
+                  <SnowBorder
+                    theme={theme}
+                    height={7}
+                    style={{
+                      bottom: "0px",
+                      borderRadius: "0 0 5px 5px",
+                      zIndex: 2,
+                    }}
+                  />
                   <input
                     ref={searchInputRef}
                     className="search-input"

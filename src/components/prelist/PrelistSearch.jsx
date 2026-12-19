@@ -1,5 +1,6 @@
 import React, { useState, useRef } from "react";
 import { toast } from "react-hot-toast";
+import { SantaHat, SnowBorder } from "../ChristmasDecor";
 
 const PrelistSearch = ({ 
   theme, 
@@ -109,6 +110,25 @@ const PrelistSearch = ({
         }}
         className="search-container"
       >
+        <SantaHat
+          size={27}
+          style={{
+            position: "absolute",
+            top: "-14px",
+            right: "-6px",
+            transform: "rotate(15deg)",
+            zIndex: 4,
+          }}
+        />
+        <SnowBorder
+          theme={theme}
+          height={7}
+          style={{
+            bottom: "0px",
+            borderRadius: "0 0 5px 5px",
+            zIndex: 2,
+          }}
+        />
         {/* Floating "Paste here" hint button on left-click / double-click */}
         {showPasteHint && (
           <div
@@ -197,7 +217,6 @@ const PrelistSearch = ({
           borderRadius: "6px",
           background: theme === "dark" ? "#121212" : "#f8f8f8",
           border: theme === "dark" ? "1px solid #444" : "1px solid #ccc",
-          overflow: "hidden",
           boxSizing: "border-box",
           flexShrink: 0,
         }}

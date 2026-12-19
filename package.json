@@ -1,7 +1,7 @@
 {
   "name": "scripture-screen",
   "productName": "Scripture Screen",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "description": "Scripture Screen - Modern Church Bible Presentation Software",
   "author": "Sam J",
   "main": "electron/main.js",
@@ -15,8 +15,8 @@
     },
     "extraResources": [
       {
-        "from": "public/icon.ico",
-        "to": "icon.ico"
+        "from": "public/ss_chris.ico",
+        "to": "ss_chris.ico"
       }
     ],
     "files": [
@@ -24,12 +24,12 @@
       "electron/**",
       "public/wallpapers/**",
       "public/templates/**",
-      "public/icon.ico",
-      "public/icon.png",
+      "public/ss_chris.ico",
+      "public/ss_chris.png",
       "package.json"
     ],
     "win": {
-      "icon": "public/icon.ico",
+      "icon": "public/ss_chris.ico",
       "target": [
         {
           "target": "nsis",

@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { isMaintenanceAllowed } from "../utils/maintenanceAuth";
+import { SantaHat, SnowBorder } from "./ChristmasDecor";
 
 export default function Header({
   theme,
@@ -127,7 +128,7 @@ export default function Header({
         </div>
       </div>
 
-      {/* CENTER: Scripture Screen Title Anchored to Center */}
+      {/* CENTER: Scripture Screen Title Anchored to Center (with Christmas Hat & Snow) */}
       <div
         style={{
           position: "absolute",
@@ -139,9 +140,21 @@ export default function Header({
           whiteSpace: "nowrap",
           color: theme === "dark" ? "#00ff99" : "#003399",
           pointerEvents: "none",
+          paddingBottom: "5px",
         }}
       >
-        Scripture Screen
+        <SnowBorder theme={theme} height={11} style={{ bottom: "0px", zIndex: 1, opacity: 0.92 }} />
+        <span style={{ position: "relative", zIndex: 2 }}>Scripture Screen</span>
+        <SantaHat
+          size={32}
+          style={{
+            position: "absolute",
+            top: "-15px",
+            right: "-13px",
+            transform: "rotate(16deg)",
+            zIndex: 3,
+          }}
+        />
       </div>
 
       {/* RIGHT — Font controls (Bible tab only) + Theme Toggle */}

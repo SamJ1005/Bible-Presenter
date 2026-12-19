@@ -168,6 +168,29 @@ html.dark .search-container:focus-within {
     -webkit-text-stroke: 0.032em currentColor;
 }
 
+@keyframes christmasSnowFall {
+    0% {
+        transform: translate3d(0, -24px, 0) rotate(0deg);
+    }
+    50% {
+        transform: translate3d(14px, 50vh, 0) rotate(180deg);
+    }
+    100% {
+        transform: translate3d(-8px, 105vh, 0) rotate(360deg);
+    }
+}
+
+.christmas-flake {
+    position: fixed;
+    top: -20px;
+    pointer-events: none;
+    user-select: none;
+    will-change: transform;
+    animation-name: christmasSnowFall;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+}
+
 /* GLOBAL SCROLLBAR STYLE */
 ::-webkit-scrollbar {
     width: 14px;

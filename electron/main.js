@@ -37,8 +37,8 @@ protocol.registerSchemesAsPrivileged([
 // Helper function to get icon path (call after app is ready)
 function getIconPath() {
   return app.isPackaged
-    ? path.join(process.resourcesPath, "icon.ico")
-    : path.join(process.cwd(), "public", "icon.ico");
+    ? path.join(process.resourcesPath, "ss_chris.ico")
+    : path.join(process.cwd(), "public", "ss_chris.ico");
 }
 
 let mainWin = null;
@@ -760,18 +760,32 @@ app.whenReady().then(() => {
     const rangeHeader = request.headers.get("range") || request.headers.get("Range");
 
     const toWebStream = (nodeStream) => {
-      const { Readable } = require("stream");
-      if (Readable.toWeb) {
-        return Readable.toWeb(nodeStream);
-      }
+      let closed = false;
       return new ReadableStream({
         start(controller) {
-          nodeStream.on("data", (chunk) => controller.enqueue(chunk));
-          nodeStream.on("end", () => controller.close());
-          nodeStream.on("error", (err) => controller.error(err));
+          nodeStream.on("data", (chunk) => {
+            if (closed) return;
+            try {
+              controller.enqueue(chunk);
+            } catch {
+              closed = true;
+              nodeStream.destroy();
+            }
+          });
+          nodeStream.on("end", () => {
+            if (closed) return;
+            closed = true;
+            try { controller.close(); } catch {}
+          });
+          nodeStream.on("error", (err) => {
+            if (closed) return;
+            closed = true;
+            try { controller.error(err); } catch {}
+          });
         },
         cancel() {
-          nodeStream.destroy();
+          closed = true;
+          try { nodeStream.destroy(); } catch {}
         },
       });
     };
@@ -785,21 +799,29 @@ app.whenReady().then(() => {
         if (isNaN(start)) start = 0;
         if (isNaN(end) || end >= fileSize) end = fileSize - 1;
 
-        if (start < fileSize && start <= end) {
-          const chunkSize = end - start + 1;
-          const nodeStream = fs.createReadStream(filePath, { start, end });
-          return new Response(toWebStream(nodeStream), {
-            status: 206,
-            statusText: "Partial Content",
+        if (start >= fileSize || start > end) {
+          return new Response(null, {
+            status: 416,
             headers: {
-              "Content-Range": `bytes ${start}-${end}/${fileSize}`,
+              "Content-Range": `bytes */${fileSize}`,
               "Accept-Ranges": "bytes",
-              "Content-Length": chunkSize.toString(),
-              "Content-Type": contentType,
-              "Access-Control-Allow-Origin": "*",
             },
           });
         }
+
+        const chunkSize = end - start + 1;
+        const nodeStream = fs.createReadStream(filePath, { start, end });
+        return new Response(toWebStream(nodeStream), {
+          status: 206,
+          statusText: "Partial Content",
+          headers: {
+            "Content-Range": `bytes ${start}-${end}/${fileSize}`,
+            "Accept-Ranges": "bytes",
+            "Content-Length": chunkSize.toString(),
+            "Content-Type": contentType,
+            "Access-Control-Allow-Origin": "*",
+          },
+        });
       }
     }
 
