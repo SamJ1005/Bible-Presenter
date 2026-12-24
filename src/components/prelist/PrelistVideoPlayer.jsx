@@ -478,7 +478,7 @@ export default function PrelistVideoPlayer({ src, rawPath, name, theme, item, is
         }}
         onError={(e) => {
           const err = e.target.error;
-          console.error("[PrelistVideoPlayer] video loading error:", err, resolvedSrc);
+          // Videos are local-only; show inline fallback message without spamming console errors
           setVideoError(
             err?.code === 4 || (resolvedSrc && resolvedSrc.startsWith('local-file:'))
               ? "Video unavailable on this device (available on original device only)"

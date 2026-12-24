@@ -53,6 +53,10 @@ contextBridge.exposeInMainWorld("api", {
   checkForUpdates: () => ipcRenderer.invoke("check-for-updates"),
   openExternalUrl: (url) => ipcRenderer.invoke("open-external-url", url),
 
+  // Live Output Host (multi-device localhost/LAN mirror)
+  getLiveOutputInfo: () => ipcRenderer.invoke("live-output-get-info"),
+  setLiveOutputEnabled: (enabled) => ipcRenderer.invoke("live-output-set-enabled", enabled),
+
   // OBS Dock integration
   getObsInfo: () => ipcRenderer.invoke("obs-get-info"),
   setObsEnabled: (enabled) => ipcRenderer.invoke("obs-set-enabled", enabled),

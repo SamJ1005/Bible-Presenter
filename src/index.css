@@ -155,18 +155,7 @@ html.dark .search-container:focus-within {
   border: none !important;
 }
 
-@font-face {
-    font-family: "TamilBibleFont";
-    src: url("/fonts/static/NotoSansTamil-SemiBold.ttf") format("truetype");
-    font-weight: normal;
-    font-style: normal;
-}
-
-.verse-rich-text b,
-.verse-rich-text strong {
-    font-weight: 900 !important;
-    -webkit-text-stroke: 0.032em currentColor;
-}
+/* Font @font-face and .verse-rich-text rules live in src/styles/presentationFonts.css */
 
 @keyframes christmasSnowFall {
     0% {

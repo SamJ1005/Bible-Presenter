@@ -45,10 +45,10 @@ export function SantaHat({ size = 28, style = {} }) {
 
 export function SnowBorder({ theme = "dark", height = 10, style = {} }) {
   const fill = theme === "dark" ? "#f8fafc" : "#e3f0ff";
-  const stroke = theme === "dark" ? "rgba(255,255,255,0.75)" : "rgba(110,165,220,0.8)";
+  const stroke = theme === "dark" ? "rgba(255,255,255,0.72)" : "rgba(110,165,220,0.75)";
   return (
     <svg
-      viewBox="0 0 200 18"
+      viewBox="0 0 220 18"
       preserveAspectRatio="none"
       aria-hidden="true"
       style={{
@@ -63,11 +63,13 @@ export function SnowBorder({ theme = "dark", height = 10, style = {} }) {
         ...style,
       }}
     >
+      {/* Natural tapered snow drift: slopes gently down to 0 at both left & right edges */}
       <path
-        d="M0,7 C14,1 26,11 42,5 C58,0 74,11 92,4 C108,0 124,10 142,5 C160,1 178,10 200,4 L200,18 L0,18 Z"
+        d="M0,18 C6,18 10,11 19,8 C32,4 44,10 60,5 C76,1 92,9 112,4 C132,0 150,9 168,5 C182,2 194,7 204,11 C211,14 215,18 220,18 Z"
         fill={fill}
         stroke={stroke}
-        strokeWidth="1"
+        strokeWidth="0.9"
+        strokeLinejoin="round"
       />
     </svg>
   );

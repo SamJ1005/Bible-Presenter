@@ -21,6 +21,7 @@ import VerseList from "./components/VerseList";
 import RecentList from "./components/RecentList";
 import ChapterTable from "./components/ChapterTable";
 import Prelist from "./components/Prelist";
+import Songs from "./components/Songs";
 import ReportVerseDialog from "./components/ReportVerseDialog";
 import BibleMaintenance from "./components/BibleMaintenance";
 import UpdateNotificationModal from "./components/UpdateNotificationModal";
@@ -42,6 +43,10 @@ const getCleanImagePublicId = (fileName) => {
 
 const checkCloudinaryImageExists = async (publicId, fileName) => {
   if (!publicId) return null;
+  // Never probe Cloudinary image endpoints for video files
+  if (/\.(mp4|webm|mov|mkv|avi|flv|wmv|m4v|3gp|ts)$/i.test(String(fileName || ""))) {
+    return null;
+  }
   const ext = (fileName || "").split(".").pop();
   const testUrls = [
     `https://res.cloudinary.com/${CLOUDINARY_CLOUD_NAME}/image/upload/${publicId}`,
@@ -122,6 +127,8 @@ export default function App() {
       presentationBgType: "solid",
       presentationSolidColor: "#000000",
       presentationBgImage: null,
+      presentationBgFit: "fill",
+      presentationBgOpacity: 1,
       lowerThirdBgImage: null,
       lowerThirdBgType: "transparent",
       lowerThirdBgColor: "#000000",
@@ -139,6 +146,7 @@ export default function App() {
       isEnglishEnabled: true,
       preferredDisplayId: 'auto',
       presentationAspectRatio: '16:9',
+      presentationDimensions: { preset: '16:9', width: 1920, height: 1080 },
     });
     // Clean up removed legacy templates
     if (loaded && typeof loaded.lowerThirdBgImage === 'string' && loaded.lowerThirdBgImage.startsWith('templates/lt ')) {
@@ -310,17 +318,38 @@ export default function App() {
     }
   }, [activeTab, user]);
 
+  const isVideoFileItem = (item) => {
+    if (!item) return false;
+    const fType = String(item.fileType || "").toLowerCase();
+    const fName = String(item.name || item.path || "").toLowerCase();
+    return fType.startsWith("video") || /\.(mp4|webm|mov|mkv|avi|flv|wmv|m4v|3gp|ts)$/i.test(fName);
+  };
+
   // Helper: Strip large data from items before syncing to cloud
   // Firestore has a 1 MB document size limit. File items with base64 data URLs
   // are too large — we strip them and keep files local-only.
   const sanitizeItemsForCloud = (items) => {
     return items.map(item => {
       if (item.type === 'file') {
-        // Under strict requirements, the `url` MUST be a valid cloud URL.
-        const isCloudUrl = item.url && (item.url.startsWith('https://firebasestorage') || item.url.startsWith('https://res.cloudinary.com'));
-        
+        const isVideo = isVideoFileItem(item);
         // Strip out the large base64 localPreview before saving to Firestore
         const { localPreview, ...itemToSync } = item;
+
+        if (isVideo) {
+          // Videos are strictly local-only and never uploaded to or resolved from Cloudinary
+          return {
+            ...itemToSync,
+            url: '[local-only]',
+            imageUrl: null,
+            localUrl: item.localUrl || null,
+            path: item.path || null,
+            isLocalOnly: true,
+            localOnly: true,
+          };
+        }
+
+        // Under strict requirements, the `url` for synced images MUST be a valid cloud URL.
+        const isCloudUrl = item.url && (item.url.startsWith('https://firebasestorage') || item.url.startsWith('https://res.cloudinary.com'));
         
         return { 
           ...itemToSync, 
@@ -535,12 +564,36 @@ export default function App() {
                 // If a cloud item is a file, verify it has a valid URL
                 if (cloudItem.type === 'file') {
                   const localMatch = localItems.find(li => li.id === cloudItem.id);
+                  const isVideo = isVideoFileItem(cloudItem) || isVideoFileItem(localMatch);
                   let newUrl = cloudItem.url;
                   let newLocalUrl = localMatch?.localUrl || cloudItem.localUrl || null;
                   let newPath = localMatch?.path || cloudItem.path || null;
-                  let cloudUrl = cloudItem.imageUrl;
+                  let cloudUrl = isVideo ? null : cloudItem.imageUrl;
 
-                  // If imageUrl is missing or invalid, check Cloudinary by image name
+                  // Videos MUST ALWAYS resolve from local path — NEVER check Cloudinary or download from cloud
+                  if (isVideo) {
+                    if (localMatch?.url && !String(localMatch.url).startsWith('[') && !String(localMatch.url).startsWith('https://res.cloudinary.com')) {
+                      newUrl = localMatch.url;
+                    } else if (newLocalUrl && !String(newLocalUrl).startsWith('[') && !String(newLocalUrl).startsWith('https://res.cloudinary.com')) {
+                      newUrl = newLocalUrl;
+                    } else if (newPath) {
+                      newUrl = `local-file:///${String(newPath).replace(/\\/g, '/')}`;
+                    } else {
+                      newUrl = '[local-only]';
+                    }
+
+                    return {
+                      ...cloudItem,
+                      url: newUrl,
+                      imageUrl: null,
+                      localUrl: newLocalUrl || (newUrl !== '[local-only]' ? newUrl : null),
+                      path: newPath,
+                      isLocalOnly: true,
+                      localPreview: localMatch?.localPreview || newLocalUrl || (newUrl !== '[local-only]' ? newUrl : null),
+                    };
+                  }
+
+                  // Images only: if imageUrl is missing or invalid, check Cloudinary by image name
                   if (!cloudUrl || !cloudUrl.startsWith('https://res.cloudinary.com')) {
                     if (newUrl && newUrl.startsWith('https://res.cloudinary.com')) {
                       cloudUrl = newUrl;
@@ -563,7 +616,7 @@ export default function App() {
                     } else if (newLocalUrl) {
                       newUrl = newLocalUrl;
                     } else if (newPath) {
-                      newUrl = `file:///${newPath.replace(/\\/g, '/')}`;
+                      newUrl = `local-file:///${newPath.replace(/\\/g, '/')}`;
                     }
                   }
                   
@@ -576,8 +629,8 @@ export default function App() {
                                  const cleanName = (cloudItem.name || 'image').replace(/[^a-zA-Z0-9.\-_]/g, '_');
                                  newLocalUrl = await window.api.downloadMediaFile(cloudUrl, `sync_${cleanName}`);
                              }
-                         } catch (e) {
-                             console.error("Failed to download remote file during sync:", e);
+                         } catch {
+                             // Silent offline fallback for remote image caching
                          }
                      }
                   }
@@ -641,6 +694,10 @@ export default function App() {
           }, { merge: true });
           saveMemory(getMemKey(`queue_modified_${queueMeta.activeId}`), now);
           setSyncStatus((prev) => ({ ...prev, [queueMeta.activeId]: 'synced' }));
+          toast.success(`"${activeQueueInfo.name}" auto-synced to cloud`, {
+            id: "playlist-auto-sync",
+            duration: 2000,
+          });
           fetchCloudPlaylists(user.uid);
         } catch (err) {
           console.error('[AUTO-SYNC] Failed:', err);
@@ -867,6 +924,7 @@ export default function App() {
   const verseTableRef = useRef(null);
   const searchInputRef = useRef(null); // Ref for search input to maintain focus
   const prelistRef = useRef(null);
+  const songsRef = useRef(null);
 
   // load initial data on mount (same behaviour)
   useEffect(() => {
@@ -966,13 +1024,24 @@ export default function App() {
     setSettings(prev => ({ ...prev, tamilFontOffset: 0, englishFontOffset: 0, indexFontOffset: 0 }));
   }, []);
 
-  // When user manually adjusts font offsets in settings, update the live presentation instantly (no transition)
-  const fontOffsets = [settings.tamilFontOffset, settings.englishFontOffset, settings.indexFontOffset].join();
+  // When user manually adjusts font offsets, background opacity, ref underline, or canvas dimensions in settings, update live presentation instantly
+  const liveSyncKey = [
+    settings.tamilFontOffset,
+    settings.englishFontOffset,
+    settings.indexFontOffset,
+    settings.presentationBgOpacity,
+    settings.presentationBgFit,
+    settings.refUnderlineColor,
+    settings.refUnderlineOpacity,
+    settings.presentationDimensions?.preset,
+    settings.presentationDimensions?.width,
+    settings.presentationDimensions?.height,
+  ].join("|");
   useEffect(() => {
     if (!presentationOpenedRef.current) return;
     rePresentWithSettings({ ...settings, enableTransition: false });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fontOffsets]);
+  }, [liveSyncKey]);
 
   // Handle blank presentation toggle
   const handleBlankPresentation = useCallback(async () => {
@@ -1004,6 +1073,10 @@ export default function App() {
 
   // Navigation handlers as callbacks so they can be reused by buttons and IPC
   const handleNext = useCallback(() => {
+    if (activeTab === 'songs' && songsRef.current) {
+      songsRef.current.goNext();
+      return;
+    }
     if (activeTab === 'prelisted' && prelistRef.current) {
       prelistRef.current.goNext();
       return;
@@ -1056,6 +1129,10 @@ export default function App() {
   ]);
 
   const handlePrev = useCallback(() => {
+    if (activeTab === 'songs' && songsRef.current) {
+      songsRef.current.goPrev();
+      return;
+    }
     if (activeTab === 'prelisted' && prelistRef.current) {
       prelistRef.current.goPrev();
       return;
@@ -1560,6 +1637,8 @@ export default function App() {
         type: "custom",
         customHtml: item.customHtml || "",
         customFontSize: item.customFontSize || "7vw",
+        layoutOverrides: item.layoutOverrides || null,
+        slideStyle: item.slideStyle || null,
         settings,
       });
       return;
@@ -1599,6 +1678,8 @@ export default function App() {
       index: `${tamilName} (${item.book}) ${item.chapter}:${item.verse}`,
       viewMode: "prelist",
       fontSizeOffset: item.fontSizeOffset || 0,
+      layoutOverrides: item.layoutOverrides || null,
+      slideStyle: item.slideStyle || null,
     });
   }, [settings, sendToPresentation, getTamilVerse, getEnglishVerse]);
 
@@ -1985,7 +2066,7 @@ export default function App() {
               </div>
 
               {/* Recent list */}
-              <div style={{ marginTop: 20 }}>
+              <div style={{ marginTop: 6 }}>
                 <RecentList
                   recent={recent}
                   onSelect={(ref) => {
@@ -2106,6 +2187,18 @@ export default function App() {
           syncQueueNow={syncQueueNow}
           verseIssues={verseIssueMap}
           onReportVerse={handleReportVerse}
+        />
+      )}
+
+      {activeTab === "songs" && (
+        <Songs
+          ref={songsRef}
+          theme={theme}
+          settings={settings}
+          user={user}
+          sendToPresentation={sendToPresentation}
+          openBlankPresentation={handleBlankPresentation}
+          closePresentation={handleClosePresentation}
         />
       )}
 

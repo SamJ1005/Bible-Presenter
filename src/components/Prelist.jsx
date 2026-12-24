@@ -5,6 +5,7 @@ import { parseReferenceIncludeRange } from "../utils/referenceParser";
 import { getTamilBookName } from "../utils/bibleBooks";
 import { toStreamableMediaUrl } from "../utils/mediaUrl";
 import { getMediaFromClipboard } from "../utils/clipboardMedia";
+import { buildPresentationPayload } from "../hooks/usePresentation";
 import PrelistSidebar from "./prelist/PrelistSidebar";
 import PrelistMainView from "./prelist/PrelistMainView";
 
@@ -191,6 +192,8 @@ const Prelist = React.forwardRef((
         index: indexStr,
         viewMode: "prelist",
         fontSizeOffset: item.fontSizeOffset || 0,
+        layoutOverrides: item.layoutOverrides || null,
+        slideStyle: item.slideStyle || null,
       });
       return;
     }
@@ -231,6 +234,8 @@ const Prelist = React.forwardRef((
       index: `${getTamilBookName(item.book)} (${item.book}) ${item.chapter}:${item.verse}`,
       viewMode: "prelist",
       fontSizeOffset: item.fontSizeOffset || 0,
+      layoutOverrides: item.layoutOverrides || null,
+      slideStyle: item.slideStyle || null,
     });
   };
 
@@ -462,9 +467,8 @@ const Prelist = React.forwardRef((
       tamilLineHeight: undefined,
       englishLineHeight: undefined
     });
-    // Close the presentation window when entering edit mode
-    // to prevent live edits from being shown on the projected screen
-    window.api?.closePresentation?.();
+    // Live editing keeps the presentation open when editing the active slide
+    // and pushes real-time updates without reloading the window.
   };
 
   const saveTextEdit = (id) => {
@@ -516,70 +520,67 @@ const Prelist = React.forwardRef((
     }
   };
 
-  // Live preview update - sends to presentation window in real-time
-  const handleLivePreviewUpdate = (item, fontOffset) => {
-    if (!sendToPresentation) return;
-    // Build and send a live preview payload (same as handlePresent but with the current offset)
-    let finalTamil = '';
-    let finalEnglish = '';
+  // Live preview update - pushes updated slide directly to presentation window if active
+  const handleLivePreviewUpdate = (item, fontOffsetOverride, extraOverrides = {}) => {
+    if (!item || activeId !== item.id) return;
+
+    const effectiveTamilHtml = extraOverrides.tamilHtml !== undefined ? extraOverrides.tamilHtml : item.tamilHtml;
+    const effectiveEnglishHtml = extraOverrides.englishHtml !== undefined ? extraOverrides.englishHtml : item.englishHtml;
+    const effectiveFontOffset = fontOffsetOverride !== undefined ? fontOffsetOverride : (item.fontSizeOffset || 0);
+    const effectiveLangMode = extraOverrides.languageMode || item.languageMode ||
+      ((item.versesPayload?.length || (String(item.verse || "").split(",").length > 1 ? String(item.verse || "").split(",").length : 1)) >= 3 ? "tamil" : "both");
+    const isEnglishDisabled = effectiveLangMode === "tamil" || extraOverrides.showEnglish === false || (extraOverrides.showEnglish === undefined && item.showEnglish === false);
+    const isTamilDisabled = effectiveLangMode === "english" || extraOverrides.showTamil === false || (extraOverrides.showTamil === undefined && item.showTamil === false);
+
+    let finalTamil = "";
+    let finalEnglish = "";
 
     if (item.isMulti && item.versesPayload && item.versesPayload.length > 0) {
-      finalTamil = tamilContentRef.current?.innerHTML || item.tamilHtml || item.versesPayload.map(i => `${i.v}. ${i.tam}`).join('<br/>');
-      finalEnglish = '';
+      finalTamil =
+        effectiveTamilHtml ??
+        tamilContentRef.current?.innerHTML ??
+        item.versesPayload.map((i) => `${i.v}. ${i.tam}`).join("<br/>");
+      finalEnglish =
+        effectiveEnglishHtml ??
+        englishContentRef.current?.innerHTML ??
+        item.versesPayload.map((i) => `${i.v}. ${i.eng}`).join("<br/>");
     } else {
-      finalTamil = tamilContentRef.current?.innerHTML || item.tamilHtml || item.tamilText || '';
-      finalEnglish = englishContentRef.current?.innerHTML || item.englishHtml || '';
+      finalTamil = effectiveTamilHtml ?? tamilContentRef.current?.innerHTML ?? item.tamilText ?? "";
+      finalEnglish = effectiveEnglishHtml ?? englishContentRef.current?.innerHTML ?? "";
       if (!finalEnglish) {
-        const b = bibleData?.books?.find(b => b.name === item.book);
-        const c = b?.chapters?.find(c => Number(c.chapter) === Number(item.chapter));
-        const v = c?.verses?.find(v => Number(v.verse) === Number(item.verse));
-        finalEnglish = v ? v.text : '';
+        const b = bibleData?.books?.find((b) => b.name === item.book);
+        const c = b?.chapters?.find((c) => Number(c.chapter) === Number(item.chapter));
+        const v = c?.verses?.find((v) => Number(v.verse) === Number(item.verse));
+        finalEnglish = v ? v.text : "";
       }
     }
 
-    const verseCount = item.versesPayload?.length || (String(item.verse || "").split(",").length > 1 ? String(item.verse || "").split(",").length : 1);
-    const effectiveLangMode = item.languageMode || (verseCount >= 3 ? 'tamil' : 'both');
-    const isEnglishDisabled = effectiveLangMode === 'tamil' || item.showEnglish === false;
-    const isTamilDisabled = effectiveLangMode === 'english' || item.showTamil === false;
-
     const tamilName = getTamilBookName(item.book);
-    const indexStr = `${tamilName} (${item.book}) ${item.chapter}:${item.verse}`;
+    const indexStr = item.type === "custom"
+      ? (item.title || item.name || "Custom Slide")
+      : `${tamilName} (${item.book}) ${item.chapter}:${item.verse}`;
 
-    // Send directly to presentation (fire-and-forget for live update)
+    const payload = buildPresentationPayload({
+      viewMode: "prelist",
+      type: item.type === "custom" ? "custom" : "bible",
+      tamilText: isTamilDisabled ? "" : finalTamil,
+      englishText: isEnglishDisabled ? "" : finalEnglish,
+      index: indexStr,
+      fontSizeOffset: effectiveFontOffset,
+      layoutOverrides: extraOverrides.layoutOverrides ?? pendingLayoutOverrides ?? item.layoutOverrides ?? null,
+      slideStyle: extraOverrides.slideStyle ?? item.slideStyle ?? null,
+      settings: {
+        ...settings,
+        enableTransition: false, // live editor updates must be instantaneous
+        isEnglishEnabled: isEnglishDisabled ? false : (settings?.isEnglishEnabled ?? true),
+        isTamilEnabled: isTamilDisabled ? false : (settings?.isTamilEnabled ?? true),
+      },
+    });
+
     try {
-      window.electron?.sendPresentation?.({
-        viewMode: 'prelist',
-        type: 'bible',
-        tamilText: isTamilDisabled ? '' : finalTamil,
-        englishText: isEnglishDisabled ? '' : finalEnglish,
-        index: indexStr,
-        fontSizeOffset: fontOffset,
-        tamilEnabled: isTamilDisabled ? false : (settings?.isTamilEnabled ?? true),
-        englishEnabled: isEnglishDisabled ? false : (settings?.isEnglishEnabled ?? true),
-        presentationBgType: settings?.presentationBgType ?? 'color',
-        presentationBgImage: settings?.presentationBgImage ?? '',
-        presentationBgColor: settings?.presentationBgColor ?? 'black',
-        presentationTextColor: settings?.presentationTextColor ?? 'white',
-        enableTransition: settings?.enableTransition ?? false,
-        customWatermark: settings?.customWatermark ?? '',
-        watermarkOpacity: settings?.watermarkOpacity ?? 1,
-        refUnderlineColor: settings?.refUnderlineColor ?? '#b4b4b4',
-        refUnderlineOpacity: settings?.refUnderlineOpacity ?? 0.92,
-        showFullscreenWindow: settings?.showFullscreenWindow !== false,
-        showLowerThirdWindow: settings?.showLowerThirdWindow === true,
-        lowerThirdLanguage: settings?.lowerThirdLanguage ?? "tamil",
-        lowerThirdBgImage: settings?.lowerThirdBgImage ?? "",
-        lowerThirdBgType: settings?.lowerThirdBgType ?? (settings?.lowerThirdBgImage ? "image" : "transparent"),
-        lowerThirdBgColor: settings?.lowerThirdBgColor ?? "#000000",
-        lowerThirdBgOpacity: settings?.lowerThirdBgOpacity ?? 0.75,
-        lowerThirdTextColor: settings?.lowerThirdTextColor ?? "",
-        tamilFontOffset: settings?.tamilFontOffset ?? 0,
-        englishFontOffset: settings?.englishFontOffset ?? 0,
-        indexFontOffset: settings?.indexFontOffset ?? 0,
-        layoutOverrides: pendingLayoutOverrides || item.layoutOverrides || {},
-      });
+      window.electron?.sendPresentation?.(payload);
     } catch (e) {
-      console.error('Live preview update failed', e);
+      console.error("Live preview update failed", e);
     }
   };
 
@@ -873,6 +874,8 @@ const Prelist = React.forwardRef((
         activeQueueName={activeQueueInfo?.name}
         settings={settings}
         setSettings={setSettings}
+        pendingLayoutOverrides={pendingLayoutOverrides}
+        setPendingLayoutOverrides={setPendingLayoutOverrides}
         verseIssues={verseIssues}
         onReportVerse={onReportVerse}
         user={user}

@@ -116,6 +116,15 @@ export default function Header({
             tabHoverBg,
             text
           )}
+          {renderTab(
+            "songs",
+            "Song",
+            activeTab,
+            setActiveTab,
+            tabActiveBg,
+            tabHoverBg,
+            text
+          )}
           {canAccessMaintenance && renderTab(
             "maintenance",
             "Maintenance",

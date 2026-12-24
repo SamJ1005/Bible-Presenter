@@ -1,0 +1,20 @@
+/* Shared rich-text & word-shrink rules used identically across preview and live output.
+ * Font @font-face declarations live in public/fonts/presentationFonts.css (linked from all 3 HTML entries).
+ */
+
+.bp-slide-canvas .verse-rich-text b,
+.bp-slide-canvas .verse-rich-text strong,
+.bp-slide-tamil b,
+.bp-slide-tamil strong,
+.bp-slide-english b,
+.bp-slide-english strong {
+  font-weight: 900 !important;
+  -webkit-text-stroke: 0.032em currentColor;
+}
+
+.bp-slide-canvas .word-shrink {
+  display: inline;
+  max-width: 100%;
+  overflow: visible;
+  white-space: nowrap;
+}

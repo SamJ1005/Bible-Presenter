@@ -1,0 +1,36 @@
+/* Shared @font-face declarations served from public/fonts/ (copied to dist/fonts/ on build).
+ * Linked from index.html, presentation-bible.html, and presentation-prelist.html so
+ * relative "./static/..." URLs resolve identically under both Vite dev server and file:// ASAR.
+ */
+
+@font-face {
+  font-family: "TamilBibleFont";
+  src: url("./static/NotoSansTamil-SemiBold.ttf") format("truetype");
+  font-weight: normal;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "NotoSansTamilRegular";
+  src: url("./static/NotoSansTamil-Regular.ttf") format("truetype");
+  font-weight: normal;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "NotoSansTamilBold";
+  src: url("./static/NotoSansTamil-Bold.ttf") format("truetype");
+  font-weight: normal;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "NotoSansTamilBlack";
+  src: url("./static/NotoSansTamil-Black.ttf") format("truetype");
+  font-weight: normal;
+  font-style: normal;
+  font-display: block;
+}

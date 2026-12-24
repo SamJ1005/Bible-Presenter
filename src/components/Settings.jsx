@@ -8,6 +8,8 @@ import { isMaintenanceAllowed } from "../utils/maintenanceAuth";
 import { toast } from "react-hot-toast";
 import { getBundledFullscreenWallpapers, getBundledLowerThirdWallpapers } from "../utils/defaultWallpapers";
 import VSCodeColorPicker from "./VSCodeColorPicker";
+import PresentationDimensionsCard from "./settings/PresentationDimensionsCard";
+import LiveOutputHostCard from "./settings/LiveOutputHostCard";
 
 // Reusable section card component
 const SettingsCard = ({ title, children, style = {} }) => (
@@ -543,27 +545,27 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
               setSettings(prev => ({ ...prev, cloudSyncEnabled: !isCloudSyncOn }));
             }
           }}
-          style={{
-            width: "fit-content",
-            maxWidth: "100%",
-            marginBottom: "0",
-            marginLeft: "auto",
-            order: 2,
-            padding: "10px 14px",
-            borderRadius: "12px",
-            background: isCloudSyncOn
-              ? `linear-gradient(135deg, rgba(${cloudSyncAccentRgb}, 0.10) 0%, rgba(${cloudSyncAccentRgb}, 0.02) 100%)`
-              : "rgba(128, 128, 128, 0.06)",
-            border: isCloudSyncOn
-              ? `1px solid rgba(${cloudSyncAccentRgb}, 0.28)`
-              : "1px solid rgba(128, 128, 128, 0.15)",
-            display: "flex",
-            alignItems: "center",
-            gap: "10px",
-            cursor: "pointer",
-            transition: "all 0.3s ease",
-            userSelect: "none"
-          }}
+      style={{
+        width: "fit-content",
+        maxWidth: "270px",
+        marginBottom: "0",
+        marginLeft: "auto",
+        order: 2,
+        padding: "7px 10px",
+        borderRadius: "10px",
+        background: isCloudSyncOn
+          ? `linear-gradient(135deg, rgba(${cloudSyncAccentRgb}, 0.10) 0%, rgba(${cloudSyncAccentRgb}, 0.02) 100%)`
+          : "rgba(128, 128, 128, 0.06)",
+        border: isCloudSyncOn
+          ? `1px solid rgba(${cloudSyncAccentRgb}, 0.28)`
+          : "1px solid rgba(128, 128, 128, 0.15)",
+        display: "flex",
+        alignItems: "center",
+        gap: "8px",
+        cursor: "pointer",
+        transition: "all 0.25s ease",
+        userSelect: "none"
+      }}
         >
           {/* Cloud Icon Container */}
           <div style={{
@@ -635,13 +637,16 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
             </div>
             <div style={{
               display: "block",
-              fontSize: "12px",
-              opacity: 0.85,
-              lineHeight: 1.4
+              fontSize: "11px",
+              opacity: 0.78,
+              lineHeight: 1.25,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis"
             }}>
               {isCloudSyncOn
-                ? "Playlists auto-sync when online • Available offline from last sync"
-                : "Enable to automatically sync playlists across devices"}
+                ? "Auto-syncs when online"
+                : "Auto-sync paused"}
             </div>
           </div>
 
@@ -686,7 +691,7 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
           { id: "display", label: "General & Display", icon: "🌐" },
           { id: "fullscreen", label: "Fullscreen Presentation", icon: "🖥️" },
           { id: "lowerthird", label: "Lower Third Presentation", icon: "📺" },
-          { id: "connection", label: "Connection", icon: "🔗" }
+          { id: "connection", label: "Connection & Output", icon: "🔗" }
         ].map((tab) => {
           const isActive = activeTab === tab.id;
           return (
@@ -1073,6 +1078,38 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
                 </div>
               </div>
             </SettingsCard>
+
+            {/* Reference Underline Color & Transparency (shared across both presentation types) */}
+            <SettingsCard title="Reference Underline">
+              <div style={{ fontSize: '12px', color: theme === 'dark' ? '#a0a0a0' : '#555', marginBottom: '10px', lineHeight: 1.5 }}>
+                Customize the underline color and transparency under the scripture reference (applies to both Bible and Playlist presentations).
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: "18px", flexWrap: "wrap" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <span style={{ fontSize: "12px", fontWeight: 600, opacity: 0.85 }}>Color:</span>
+                  <VSCodeColorPicker
+                    value={settings.refUnderlineColor || "#b4b4b4"}
+                    onChange={(hex) => setSettings((prev) => ({ ...prev, refUnderlineColor: hex }))}
+                    theme={theme}
+                  />
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flex: 1, minWidth: "160px" }}>
+                  <span style={{ fontSize: "12px", fontWeight: 600, opacity: 0.85, whiteSpace: "nowrap" }}>Opacity:</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                    value={Math.round((settings.refUnderlineOpacity !== undefined ? settings.refUnderlineOpacity : 0.92) * 100)}
+                    onChange={(e) => setSettings((prev) => ({ ...prev, refUnderlineOpacity: Number(e.target.value) / 100 }))}
+                    style={{ width: "50%", maxWidth: "140px", cursor: "pointer" }}
+                  />
+                  <span style={{ fontSize: "12px", fontWeight: 700, color: theme === "dark" ? "#00ff99" : "#003399", minWidth: "36px" }}>
+                    {Math.round((settings.refUnderlineOpacity !== undefined ? settings.refUnderlineOpacity : 0.92) * 100)}%
+                  </span>
+                </div>
+              </div>
+            </SettingsCard>
           </div>
         </div>
 
@@ -1198,6 +1235,65 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
                   </div>
                 )}
               </div>
+
+              {/* Fullscreen Background Image Fit */}
+              <div style={{ marginTop: "12px", display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                <span style={{ fontSize: "12px", fontWeight: 600, opacity: 0.85 }}>Image Fit:</span>
+                {[
+                  { id: "fill", label: "Fill (Full Canvas)" },
+                  { id: "cover", label: "Cover (Crop)" },
+                  { id: "contain", label: "Contain (Fit)" },
+                ].map((opt) => {
+                  const selected = (settings.presentationBgFit || "fill") === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setSettings((prev) => ({ ...prev, presentationBgFit: opt.id }))}
+                      style={{
+                        cursor: "pointer",
+                        padding: "4px 10px",
+                        borderRadius: "5px",
+                        fontSize: "11px",
+                        fontWeight: selected ? 700 : 500,
+                        border: selected
+                          ? `1.5px solid ${theme === "dark" ? "#00ff99" : "#003399"}`
+                          : `1px solid ${theme === "dark" ? "#444" : "#ccc"}`,
+                        background: selected
+                          ? theme === "dark"
+                            ? "rgba(0, 255, 153, 0.14)"
+                            : "rgba(0, 51, 153, 0.1)"
+                          : "transparent",
+                        color: selected ? (theme === "dark" ? "#00ff99" : "#003399") : "inherit",
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Fullscreen Background Opacity */}
+              <div style={{ marginTop: "14px", paddingTop: "12px", borderTop: "1px solid rgba(128, 128, 128, 0.15)" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "6px" }}>
+                  <span style={{ fontSize: "12px", fontWeight: 600, opacity: 0.85 }}>Background Opacity:</span>
+                  <span style={{ fontSize: "12px", fontWeight: 700, color: theme === "dark" ? "#00ff99" : "#003399" }}>
+                    {Math.round((settings.presentationBgOpacity !== undefined ? settings.presentationBgOpacity : 1) * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                  value={Math.round((settings.presentationBgOpacity !== undefined ? settings.presentationBgOpacity : 1) * 100)}
+                  onChange={(e) => setSettings((prev) => ({ ...prev, presentationBgOpacity: Number(e.target.value) / 100 }))}
+                  style={{ width: "60%", maxWidth: "240px", cursor: "pointer" }}
+                />
+                <div style={{ fontSize: "11px", color: theme === "dark" ? "#8e8e8e" : "#666", marginTop: "4px" }}>
+                  Adjusts the opacity of the fullscreen background color or image.
+                </div>
+              </div>
             </SettingsCard>
           </div>
 
@@ -1257,38 +1353,6 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
                   />
                   <span>Show English</span>
                 </label>
-              </div>
-            </SettingsCard>
-
-            {/* Reference Underline Color & Transparency */}
-            <SettingsCard title="Reference Underline">
-              <div style={{ fontSize: '12px', color: theme === 'dark' ? '#a0a0a0' : '#555', marginBottom: '10px', lineHeight: 1.5 }}>
-                Customize the underline color and transparency under the scripture reference.
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: "18px", flexWrap: "wrap" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                  <span style={{ fontSize: "12px", fontWeight: 600, opacity: 0.85 }}>Color:</span>
-                  <VSCodeColorPicker
-                    value={settings.refUnderlineColor || "#b4b4b4"}
-                    onChange={(hex) => setSettings((prev) => ({ ...prev, refUnderlineColor: hex }))}
-                    theme={theme}
-                  />
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: "8px", flex: 1, minWidth: "160px" }}>
-                  <span style={{ fontSize: "12px", fontWeight: 600, opacity: 0.85, whiteSpace: "nowrap" }}>Opacity:</span>
-                  <input
-                    type="range"
-                    min="0"
-                    max="100"
-                    step="1"
-                    value={Math.round((settings.refUnderlineOpacity !== undefined ? settings.refUnderlineOpacity : 0.92) * 100)}
-                    onChange={(e) => setSettings((prev) => ({ ...prev, refUnderlineOpacity: Number(e.target.value) / 100 }))}
-                    style={{ width: "50%", maxWidth: "140px", cursor: "pointer" }}
-                  />
-                  <span style={{ fontSize: "12px", fontWeight: 700, color: theme === "dark" ? "#00ff99" : "#003399", minWidth: "36px" }}>
-                    {Math.round((settings.refUnderlineOpacity !== undefined ? settings.refUnderlineOpacity : 0.92) * 100)}%
-                  </span>
-                </div>
               </div>
             </SettingsCard>
           </div>
@@ -1573,10 +1637,18 @@ export default function SettingsPage({ settings, setSettings, theme, setTheme, u
           </div>
         </div>
 
-      {/* TAB 4: CONNECTION (OBS Dock) */}
+      {/* TAB 4: CONNECTION & OUTPUT (OBS Dock + Canvas Dimensions) */}
       <div style={{
         display: activeTab === "connection" ? "block" : "none",
       }}>
+        <PresentationDimensionsCard
+          settings={settings}
+          setSettings={setSettings}
+          theme={theme}
+        />
+
+        <LiveOutputHostCard theme={theme} />
+
         <SettingsCard title="OBS Studio Dock Connection">
           <div style={{ fontSize: '12px', color: theme === 'dark' ? '#a0a0a0' : '#555', marginBottom: '12px', lineHeight: 1.5 }}>
             Share and control Bible presentation directly inside OBS Studio using a password-protected Custom Browser Dock.
