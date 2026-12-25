@@ -28,6 +28,7 @@ import UpdateNotificationModal from "./components/UpdateNotificationModal";
 import { isMaintenanceAllowed } from "./utils/maintenanceAuth";
 import { getTamilBookName } from "./utils/bibleBooks";
 import { toStreamableMediaUrl } from "./utils/mediaUrl";
+import { resolvePresentationDimensions } from "./utils/presentationDimensions";
 import { SantaHat, SnowBorder, ChristmasSnowfall } from "./components/ChristmasDecor";
 
 const CLOUDINARY_CLOUD_NAME = "dojyn0gux";
@@ -1564,18 +1565,220 @@ export default function App() {
     };
   }, [handleNext, handlePrev]);
 
-  // Sync Bible & active Playlist state to OBS Dock server
+  // Sync Bible, active Playlist, and Songs state to OBS Dock server
+  const obsSongsStorageKey = user?.uid
+    ? `user_${user.uid}_freeshow_songs_v1`
+    : "user_guest_freeshow_songs_v1";
+  const [obsSongsList, setObsSongsList] = useState(() => loadMemory(obsSongsStorageKey, []));
+  const [obsLiveSongId, setObsLiveSongId] = useState(null);
+  const [obsLiveSlideId, setObsLiveSlideId] = useState(null);
+
+  useEffect(() => {
+    const loaded = loadMemory(obsSongsStorageKey, []);
+    setObsSongsList(Array.isArray(loaded) ? loaded : []);
+  }, [obsSongsStorageKey]);
+
+  useEffect(() => {
+    const onSongsUpdated = (ev) => {
+      const d = ev?.detail || {};
+      if (Array.isArray(d.songs)) setObsSongsList(d.songs);
+      if (d.liveSongId !== undefined) setObsLiveSongId(d.liveSongId);
+      if (d.liveSlideId !== undefined) setObsLiveSlideId(d.liveSlideId);
+    };
+    window.addEventListener("ss-songs-updated", onSongsUpdated);
+    return () => window.removeEventListener("ss-songs-updated", onSongsUpdated);
+  }, []);
+
+  const stripHtmlForPreview = (val, maxLen = 280) =>
+    String(val || "")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(div|p)>/gi, "\n")
+      .replace(/<[^>]+>/g, "")
+      .replace(/&nbsp;/g, " ")
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim()
+      .slice(0, maxLen);
+
+  const lookupEnglishFallback = useCallback((bookName, chNum, vNum) => {
+    if (getEnglishVerse) {
+      const hit = getEnglishVerse(bookName, chNum, vNum);
+      if (hit) return hit;
+    }
+    const src = nkjvData || englishBible;
+    if (!src?.books || !bookName) return "";
+    const b = src.books.find((x) => x.name.toLowerCase() === String(bookName).toLowerCase());
+    const c = b?.chapters?.find((x) => Number(x.chapter) === Number(chNum));
+    const v = c?.verses?.find((x) => Number(x.verse) === Number(vNum));
+    return v ? v.text : "";
+  }, [getEnglishVerse, nkjvData, englishBible]);
+
   const obsChapterCount = chapterCountForSelectedBook();
   const obsVerseCount = verseCountForSelectedChapter();
   const obsPlaylistItems = useMemo(() => (
-    (prelistedItems || []).map((it) => ({
-      id: it.id,
-      type: it.type || "bible",
-      label: it.type === "file"
-        ? (it.name || "Media")
-        : (it.type === "custom" ? (it.title || "Custom Slide") : `${it.book} ${it.chapter}:${it.verse}`),
-    }))
-  ), [prelistedItems]);
+    (prelistedItems || []).map((it) => {
+      const type = it.type || "bible";
+      if (type === "file") {
+        const rawUrl = it.url || it.imageUrl || it.localUrl || it.localPreview || "";
+        const normBundled = String(rawUrl).replace(/\\/g, "/").replace(/^\.\//, "").replace(/^public\//, "");
+        const rawFt = String(it.fileType || "").toLowerCase();
+        const isVid =
+          rawFt.startsWith("video") ||
+          /\.(mp4|mkv|webm|mov|avi|m4v|wmv|flv)$/i.test(it.name || it.path || rawUrl || "");
+        const fileType = isVid ? "video" : "image";
+        const isHttp = /^https?:\/\//i.test(rawUrl);
+        const isBundled = /^(templates|wallpapers|\/templates|\/wallpapers)\//i.test(normBundled);
+        const isDataImg = /^data:image\//i.test(rawUrl);
+        const localPath =
+          it.path ||
+          (String(rawUrl).startsWith("local-file://") ? rawUrl : "");
+        return {
+          id: it.id,
+          type: "file",
+          label: it.name || "Media",
+          fileType,
+          thumbUrl: isHttp ? rawUrl : (isBundled ? "/" + normBundled.replace(/^\/+/, "") : ""),
+          thumbData: isDataImg ? rawUrl : "",
+          localPath,
+          indexText: "",
+          tamilText: "",
+          englishText: "",
+          previewText: "",
+        };
+      }
+      if (type === "custom") {
+        const rawCustom = it.customHtml || it.customText || it.tamilHtml || it.tamilText || it.text || "";
+        const st = it.slideStyle && typeof it.slideStyle === "object" ? it.slideStyle : {};
+        return {
+          id: it.id,
+          type: "custom",
+          label: it.title || it.name || "Custom Slide",
+          indexText: "",
+          tamilText: "",
+          englishText: "",
+          previewText: stripHtmlForPreview(rawCustom, 320),
+          slideStyle: {
+            bold: typeof st.bold === "boolean" ? st.bold : true,
+            italic: Boolean(st.italic),
+            underline: Boolean(st.underline),
+            textAlign: st.textAlign || "center",
+            textColor: st.textColor || "",
+          },
+        };
+      }
+
+      const verseCount =
+        it.versesPayload?.length ||
+        (String(it.verse || "").split(",").length > 1 ? String(it.verse || "").split(",").length : 1);
+      const effectiveLangMode = it.languageMode || (verseCount >= 3 ? "tamil" : "both");
+      const isEngOff = effectiveLangMode === "tamil" || it.showEnglish === false || settings?.isEnglishEnabled === false;
+      const isTamOff = effectiveLangMode === "english" || it.showTamil === false || settings?.isTamilEnabled === false;
+
+      let tam = it.tamilHtml || it.tamilText || "";
+      if (!tam && it.isMulti && it.versesPayload?.length) {
+        tam = it.versesPayload.map((v) => `${v.v}. ${v.tam}`).join("\n");
+      } else if (!tam && getTamilVerse && it.book) {
+        tam = getTamilVerse(it.book, it.chapter, it.verse) || "";
+      }
+      let eng = it.englishHtml || it.englishText || "";
+      if (!eng && it.isMulti && it.versesPayload?.length) {
+        eng = it.versesPayload.map((v) => `${v.v}. ${v.eng}`).join("\n");
+      } else if (!eng && it.book) {
+        eng = lookupEnglishFallback(it.book, it.chapter, it.verse) || "";
+      }
+
+      const cleanTam = isTamOff ? "" : stripHtmlForPreview(tam, 260);
+      const cleanEng = isEngOff ? "" : stripHtmlForPreview(eng, 260);
+      const tamilName = it.book ? getTamilBookName(it.book) : "";
+      const refText = it.book
+        ? `${tamilName ? tamilName + " " : ""}(${it.book}) ${it.chapter}:${it.verse}`
+        : (it.title || "Verse");
+      const st = it.slideStyle && typeof it.slideStyle === "object" ? it.slideStyle : {};
+
+      return {
+        id: it.id,
+        type: "bible",
+        label: it.book ? `${it.book} ${it.chapter}:${it.verse}` : (it.title || "Verse"),
+        indexText: refText,
+        tamilText: cleanTam,
+        englishText: cleanEng,
+        previewText: [cleanTam, cleanEng].filter(Boolean).join("\n"),
+        primaryTranslation: settings?.primaryTranslation ?? "Tamil",
+        slideStyle: {
+          bold: typeof st.bold === "boolean" ? st.bold : true,
+          italic: Boolean(st.italic),
+          underline: Boolean(st.underline),
+          textAlign: st.textAlign || "center",
+          textColor: st.textColor || "",
+        },
+      };
+    })
+  ), [
+    prelistedItems,
+    nkjvData,
+    englishBible,
+    tamilBookData,
+    getTamilVerse,
+    lookupEnglishFallback,
+    settings?.primaryTranslation,
+    settings?.isTamilEnabled,
+    settings?.isEnglishEnabled,
+  ]);
+
+  const obsLeanSongs = useMemo(() => (
+    (obsSongsList || []).map((s) => {
+      const base = s.style && typeof s.style === "object" ? s.style : {};
+      return {
+        id: s.id,
+        name: s.name || "Untitled Song",
+        fileName: s.fileName || "",
+        slides: (s.slides || []).map((sl) => {
+          const ov = sl.style && typeof sl.style === "object" ? sl.style : {};
+          return {
+            id: sl.id,
+            group: sl.group || "",
+            text: sl.text || "",
+            bold: typeof ov.bold === "boolean" ? ov.bold : typeof base.bold === "boolean" ? base.bold : true,
+            italic: typeof ov.italic === "boolean" ? ov.italic : Boolean(base.italic),
+            textAlign: ov.textAlign || base.textAlign || "center",
+            textColor: ov.textColor !== undefined ? ov.textColor : base.textColor || "",
+          };
+        }),
+      };
+    })
+  ), [obsSongsList]);
+
+  const obsTheme = useMemo(() => {
+    const dims = resolvePresentationDimensions(settings);
+    return {
+      width: dims.width,
+      height: dims.height,
+      bgType: settings?.presentationBgType ?? "color",
+      bgColor: settings?.presentationBgColor ?? settings?.presentationSolidColor ?? "#000000",
+      bgImage: settings?.presentationBgImage ?? "",
+      bgFit: settings?.presentationBgFit ?? "fill",
+      bgOpacity: settings?.presentationBgOpacity !== undefined ? settings.presentationBgOpacity : 1,
+      textColor: settings?.presentationTextColor ?? "#ffffff",
+      refUnderlineColor: settings?.refUnderlineColor ?? "#b4b4b4",
+      refUnderlineOpacity: settings?.refUnderlineOpacity ?? 0.92,
+      primaryTranslation: settings?.primaryTranslation ?? "Tamil",
+    };
+  }, [
+    settings?.presentationDimensions?.width,
+    settings?.presentationDimensions?.height,
+    settings?.presentationBgType,
+    settings?.presentationBgColor,
+    settings?.presentationSolidColor,
+    settings?.presentationBgImage,
+    settings?.presentationBgFit,
+    settings?.presentationBgOpacity,
+    settings?.presentationTextColor,
+    settings?.refUnderlineColor,
+    settings?.refUnderlineOpacity,
+    settings?.primaryTranslation,
+  ]);
 
   useEffect(() => {
     if (!window.api?.updateObsState) return;
@@ -1586,9 +1789,15 @@ export default function App() {
       selectedVerse,
       chapterCount: obsChapterCount,
       verseCount: obsVerseCount,
+      isPresenting: Boolean(presentationOpenedRef.current && !isBlankMode),
+      isBlank: Boolean(isBlankMode),
       playlistName: activeQueueInfo?.name || "Playlist",
       playlistActiveId: prelistActiveId,
       playlistItems: obsPlaylistItems,
+      songs: obsLeanSongs,
+      liveSongId: obsLiveSongId,
+      liveSlideId: obsLiveSlideId,
+      theme: obsTheme,
     });
   }, [
     booksList,
@@ -1597,10 +1806,87 @@ export default function App() {
     selectedVerse,
     obsChapterCount,
     obsVerseCount,
+    isBlankMode,
     activeQueueInfo?.name,
     prelistActiveId,
     obsPlaylistItems,
+    obsLeanSongs,
+    obsLiveSongId,
+    obsLiveSlideId,
+    obsTheme,
   ]);
+
+  const presentObsSongSlide = useCallback((song, slide) => {
+    if (!song || !slide) return;
+    setIsBlankMode(false);
+    presentationOpenedRef.current = true;
+    setObsLiveSongId(song.id);
+    setObsLiveSlideId(slide.id);
+
+    const baseStyle = song.style && typeof song.style === "object" ? song.style : {};
+    const ov = slide.style && typeof slide.style === "object" ? slide.style : {};
+    const text = String(slide.text || "");
+    const lineCount = text.split("\n").length;
+    const autoVw =
+      text.length < 70 && lineCount <= 2
+        ? 6.8
+        : text.length > 220 || lineCount >= 6
+          ? 3.8
+          : text.length > 130 || lineCount >= 4
+            ? 4.6
+            : 5.5;
+    const fontVw =
+      Number.isFinite(Number(slide.fontSizeVw)) && Number(slide.fontSizeVw) > 0
+        ? Number(slide.fontSizeVw)
+        : Number.isFinite(Number(baseStyle.fontSizeVw)) && Number(baseStyle.fontSizeVw) > 0
+          ? Number(baseStyle.fontSizeVw)
+          : autoVw;
+
+    const savedTr = loadMemory("songs_transition_v1", { type: "fade", duration: 300 }) || {};
+    const trType = savedTr.type || "fade";
+    const trDur = Number.isFinite(Number(savedTr.duration)) ? Number(savedTr.duration) : 300;
+    const useTr = trType !== "none" && trDur > 0;
+
+    const html = text
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/\n/g, "<br/>");
+
+    sendToPresentation({
+      viewMode: "prelist",
+      type: "custom",
+      customHtml: html,
+      customFontSize: `${fontVw}vw`,
+      transitionType: trType,
+      transitionDuration: trDur,
+      slideStyle: {
+        fontFamily: ov.fontFamily || baseStyle.fontFamily || '"TamilBibleFont", Arial, sans-serif',
+        englishFontFamily: ov.fontFamily || baseStyle.fontFamily || '"TamilBibleFont", Arial, sans-serif',
+        bold: typeof ov.bold === "boolean" ? ov.bold : typeof baseStyle.bold === "boolean" ? baseStyle.bold : true,
+        italic: typeof ov.italic === "boolean" ? ov.italic : Boolean(baseStyle.italic),
+        underline: typeof ov.underline === "boolean" ? ov.underline : Boolean(baseStyle.underline),
+        textAlign: ov.textAlign || baseStyle.textAlign || "center",
+        lineHeight: ov.lineHeight || baseStyle.lineHeight || 1.3,
+        textColor: ov.textColor !== undefined ? ov.textColor : baseStyle.textColor || null,
+      },
+      settings: {
+        ...settings,
+        presentationLayout: "fullscreen",
+        enableTransition: useTr,
+        transitionType: trType,
+        transitionDuration: trDur,
+      },
+    });
+
+    try {
+      window.dispatchEvent(
+        new CustomEvent("ss-obs-song-presented", {
+          detail: { songId: song.id, slideId: slide.id },
+        })
+      );
+    } catch {}
+  }, [settings, sendToPresentation]);
 
   const presentObsPlaylistItem = useCallback((item) => {
     if (!item) return;
@@ -1635,11 +1921,14 @@ export default function App() {
       sendToPresentation({
         viewMode: "prelist",
         type: "custom",
-        customHtml: item.customHtml || "",
+        customHtml: item.customHtml || item.customText || item.tamilHtml || item.tamilText || item.text || "",
         customFontSize: item.customFontSize || "7vw",
         layoutOverrides: item.layoutOverrides || null,
         slideStyle: item.slideStyle || null,
-        settings,
+        settings: {
+          ...settings,
+          presentationLayout: "fullscreen",
+        },
       });
       return;
     }
@@ -1652,15 +1941,15 @@ export default function App() {
     let finalTamil = item.tamilHtml || item.tamilText || "";
     if (!finalTamil && item.isMulti && item.versesPayload?.length) {
       finalTamil = item.versesPayload.map((v) => `${v.v}. ${v.tam}`).join("<br/>");
-    } else if (!finalTamil && getTamilVerse) {
+    } else if (!finalTamil && getTamilVerse && item.book) {
       finalTamil = getTamilVerse(item.book, item.chapter, item.verse);
     }
 
-    let finalEnglish = item.englishHtml || "";
+    let finalEnglish = item.englishHtml || item.englishText || "";
     if (!finalEnglish && item.isMulti && item.versesPayload?.length) {
       finalEnglish = item.versesPayload.map((v) => `${v.v}. ${v.eng}`).join("<br/>");
-    } else if (!finalEnglish && getEnglishVerse) {
-      finalEnglish = getEnglishVerse(item.book, item.chapter, item.verse);
+    } else if (!finalEnglish && item.book) {
+      finalEnglish = lookupEnglishFallback(item.book, item.chapter, item.verse);
     }
 
     const tamilName = getTamilBookName(item.book);
@@ -1672,8 +1961,9 @@ export default function App() {
       englishText: isEnglishDisabled ? "" : finalEnglish,
       settings: {
         ...settings,
-        isEnglishEnabled: isEnglishDisabled ? false : settings?.isEnglishEnabled,
-        isTamilEnabled: isTamilDisabled ? false : settings?.isTamilEnabled,
+        presentationLayout: "fullscreen",
+        isEnglishEnabled: isEnglishDisabled ? false : (settings?.isEnglishEnabled ?? true),
+        isTamilEnabled: isTamilDisabled ? false : (settings?.isTamilEnabled ?? true),
       },
       index: `${tamilName} (${item.book}) ${item.chapter}:${item.verse}`,
       viewMode: "prelist",
@@ -1681,7 +1971,7 @@ export default function App() {
       layoutOverrides: item.layoutOverrides || null,
       slideStyle: item.slideStyle || null,
     });
-  }, [settings, sendToPresentation, getTamilVerse, getEnglishVerse]);
+  }, [settings, sendToPresentation, getTamilVerse, lookupEnglishFallback]);
 
   // Handle commands coming from OBS Dock
   useEffect(() => {
@@ -1713,6 +2003,18 @@ export default function App() {
         const idx = items.findIndex((it) => it.id === prelistActiveId);
         let nextIdx = idx === -1 ? 0 : (action.type === "nextPlaylistItem" ? Math.min(items.length - 1, idx + 1) : Math.max(0, idx - 1));
         presentObsPlaylistItem(items[nextIdx]);
+      } else if (action.type === "selectSongSlide" && action.songId && action.slideId) {
+        const song = (obsSongsList || []).find((s) => s.id === action.songId);
+        const slide = song?.slides?.find((sl) => sl.id === action.slideId);
+        if (song && slide) presentObsSongSlide(song, slide);
+      } else if (action.type === "prevSongSlide" || action.type === "nextSongSlide") {
+        const song = (obsSongsList || []).find((s) => s.id === obsLiveSongId) || obsSongsList?.[0];
+        if (!song?.slides?.length) return;
+        const idx = song.slides.findIndex((sl) => sl.id === obsLiveSlideId);
+        const nextIdx = action.type === "nextSongSlide"
+          ? (idx < 0 ? 0 : Math.min(song.slides.length - 1, idx + 1))
+          : (idx <= 0 ? 0 : idx - 1);
+        presentObsSongSlide(song, song.slides[nextIdx]);
       } else if (action.type === "search" && action.query) {
         setIsBlankMode(false);
         setSearch(action.query);
@@ -1721,7 +2023,13 @@ export default function App() {
         handlePrevBible();
       } else if (action.type === "nextVerse") {
         handleNextBible();
+      } else if (action.type === "blankPresentation") {
+        setObsLiveSongId(null);
+        setObsLiveSlideId(null);
+        handleBlankPresentation();
       } else if (action.type === "closePresentation") {
+        setObsLiveSongId(null);
+        setObsLiveSlideId(null);
         handleClosePresentation();
       }
     });
@@ -1736,6 +2044,7 @@ export default function App() {
     handleSearch,
     handlePrevBible,
     handleNextBible,
+    handleBlankPresentation,
     handleClosePresentation,
     setSelectedBook,
     setSelectedChapter,
@@ -1745,6 +2054,10 @@ export default function App() {
     prelistedItems,
     prelistActiveId,
     presentObsPlaylistItem,
+    obsSongsList,
+    obsLiveSongId,
+    obsLiveSlideId,
+    presentObsSongSlide,
   ]);
 
   return (

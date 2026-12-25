@@ -268,6 +268,30 @@ const Songs = forwardRef(({
     saveMemory(storageKey, songs);
   }, [storageKey, songs]);
 
+  // Notify App.jsx / OBS Dock whenever songs or live song slide changes
+  useEffect(() => {
+    try {
+      window.dispatchEvent(
+        new CustomEvent("ss-songs-updated", {
+          detail: { songs, liveSongId, liveSlideId },
+        })
+      );
+    } catch {}
+  }, [songs, liveSongId, liveSlideId]);
+
+  // Keep live pin/highlight in sync when the OBS Dock presents a song slide
+  useEffect(() => {
+    const onDockSong = (ev) => {
+      const { songId, slideId } = ev?.detail || {};
+      if (songId && slideId) {
+        setLiveSongId(songId);
+        setLiveSlideId(slideId);
+      }
+    };
+    window.addEventListener("ss-obs-song-presented", onDockSong);
+    return () => window.removeEventListener("ss-obs-song-presented", onDockSong);
+  }, []);
+
   // Persist right panel width
   useEffect(() => {
     saveMemory(RIGHT_PANEL_STORAGE_KEY, rightPanelWidth);
