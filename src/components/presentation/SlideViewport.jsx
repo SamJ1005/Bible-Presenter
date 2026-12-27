@@ -1,29 +1,33 @@
-import React, { useRef, useState, useEffect } from "react";
+import React, { useRef, useState, useLayoutEffect, useEffect } from "react";
 import { calculateContainScale } from "../../utils/presentationDimensions";
 
 /**
  * Proportional CONTAIN viewport wrapper.
  *
- * Measures the available outer container and centers the fixed logical canvas
- * (canvasWidth × canvasHeight) using:
- *   scale = min(viewportWidth / canvasWidth, viewportHeight / canvasHeight)
- *
- * Never stretches, distortion-scales, or crops the slide canvas.
+ * Measures the available outer container synchronously in useLayoutEffect
+ * (and seeds present-mode size from window dimensions) so slides NEVER flash
+ * small in the middle during transitions.
  */
 const SlideViewport = ({
   canvasWidth = 1920,
   canvasHeight = 1080,
   transparent = false,
   backgroundColor = "#000000",
+  isPresentMode = false,
   style = {},
   className = "",
   onScaleChange,
   children,
 }) => {
   const viewportRef = useRef(null);
-  const [size, setSize] = useState({ width: 0, height: 0 });
+  const [size, setSize] = useState(() => {
+    if (isPresentMode && typeof window !== "undefined") {
+      return { width: window.innerWidth, height: window.innerHeight };
+    }
+    return { width: 0, height: 0 };
+  });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
 
@@ -46,16 +50,21 @@ const SlideViewport = ({
     };
   }, []);
 
+  const fallbackW = isPresentMode && typeof window !== "undefined" ? window.innerWidth : 0;
+  const fallbackH = isPresentMode && typeof window !== "undefined" ? window.innerHeight : 0;
+  const effW = size.width > 0 ? size.width : fallbackW;
+  const effH = size.height > 0 ? size.height : fallbackH;
+
   const scale =
-    size.width > 0 && size.height > 0
-      ? calculateContainScale(size.width, size.height, canvasWidth, canvasHeight)
+    effW > 0 && effH > 0
+      ? calculateContainScale(effW, effH, canvasWidth, canvasHeight)
       : 0.25;
 
   useEffect(() => {
-    if (onScaleChange && size.width > 0 && size.height > 0) {
+    if (onScaleChange && effW > 0 && effH > 0) {
       onScaleChange(scale);
     }
-  }, [scale, size.width, size.height, onScaleChange]);
+  }, [scale, effW, effH, onScaleChange]);
 
   const scaledW = canvasWidth * scale;
   const scaledH = canvasHeight * scale;

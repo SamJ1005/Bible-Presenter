@@ -110,11 +110,12 @@ function createMainWindow() {
   });
 }
 
-function loadPresentationEntry(win, entryFile, isPrimary) {
+function loadPresentationEntry(win, entryFile, isPrimary, isLowerThird = false) {
   if (!win || win.isDestroyed()) return;
   const query = {
     isPackaged: app.isPackaged ? "1" : "0",
     isPrimary: isPrimary ? "1" : "0",
+    isLowerThird: isLowerThird ? "1" : "0",
   };
 
   if (app.isPackaged) {
@@ -156,12 +157,15 @@ function createPresentationWindow(type = 'fullscreen', startFile = "presentation
     y: targetDisplay.bounds.y,
     width: targetDisplay.bounds.width,
     height: targetDisplay.bounds.height,
-    kiosk: true,
+    kiosk: !isLowerThird,
     frame: false,
     show: false,
-    transparent: true,
+    transparent: isLowerThird,
+    backgroundColor: isLowerThird ? undefined : "#000000",
     focusable: !isLowerThird,
     alwaysOnTop: isLowerThird,
+    skipTaskbar: isLowerThird,
+    hasShadow: false,
     webPreferences: {
       preload: path.join(__dirname, "presentation-preload.js"),
       contextIsolation: true,
@@ -177,6 +181,8 @@ function createPresentationWindow(type = 'fullscreen', startFile = "presentation
 
   if (isLowerThird) {
     win.setIgnoreMouseEvents(true);
+    win.setAlwaysOnTop(true, "screen-saver");
+    win.setBounds(targetDisplay.bounds);
     lowerThirdWin = win;
     currentPresentationFile.lowerThird = startFile;
   } else {
@@ -186,7 +192,7 @@ function createPresentationWindow(type = 'fullscreen', startFile = "presentation
 
   const isPrimary = targetDisplay.id === primary.id;
 
-  loadPresentationEntry(win, startFile, isPrimary);
+  loadPresentationEntry(win, startFile, isPrimary, isLowerThird);
   console.log(`[MAIN] Created ${type} window, loading:`, startFile);
 
   win.webContents.once("dom-ready", () => {
@@ -250,18 +256,32 @@ ipcMain.handle("open-blank-presentation", () => {
 
 ipcMain.on("send-presentation", (_, payload) => {
   console.log('[MAIN] Received presentation payload.');
-  currentPresentationPayload = payload;
-  if (liveOutputServer) liveOutputServer.broadcast(payload);
+  const isSongLTOnly = payload && payload.isSongLowerThird === true;
+  const dualLtPayload = payload && payload.dualSongLtPayload ? payload.dualSongLtPayload : null;
+  if (!isSongLTOnly) {
+    const cleanPayload = dualLtPayload ? { ...payload, dualSongLtPayload: undefined } : payload;
+    currentPresentationPayload = cleanPayload;
+    if (liveOutputServer) liveOutputServer.broadcast(cleanPayload);
+  }
 
   const targetFile = (payload && (payload.viewMode === "prelist" || payload.type === "file" || payload.type === "custom"))
     ? "presentation-prelist.html"
     : "presentation-bible.html";
 
-  const showFS = !payload || payload.isBlank ? true : payload.showFullscreenWindow !== false;
-  const showLT = payload && !payload.isBlank && payload.showLowerThirdWindow === true;
+  const showFS = isSongLTOnly
+    ? false
+    : !payload || payload.isBlank
+      ? true
+      : payload.showFullscreenWindow !== false;
+  const showLT =
+    isSongLTOnly ||
+    Boolean(dualLtPayload && payload && !payload.isBlank) ||
+    (payload && !payload.isBlank && payload.showLowerThirdWindow === true);
 
-  // Fullscreen
-  if (showFS) {
+  // Fullscreen (skip touching projector window when presenting Song LT streaming bar only)
+  if (isSongLTOnly) {
+    // Keep existing presentationWin untouched!
+  } else if (showFS) {
     let fsWin = presentationWin;
     if (!fsWin || fsWin.isDestroyed()) {
       fsWin = createPresentationWindow('fullscreen', targetFile);
@@ -292,32 +312,36 @@ ipcMain.on("send-presentation", (_, payload) => {
     if (presentationWin && !presentationWin.isDestroyed()) presentationWin.close();
   }
 
-  // Lower Third
+  // Lower Third (uses dualSongLtPayload when Song Output Mode = "both")
   if (showLT) {
+    const ltPayload = dualLtPayload || payload;
+    const ltTargetFile = (ltPayload && (ltPayload.viewMode === "prelist" || ltPayload.type === "file" || ltPayload.type === "custom"))
+      ? "presentation-prelist.html"
+      : targetFile;
     let ltWin = lowerThirdWin;
     if (!ltWin || ltWin.isDestroyed()) {
-      ltWin = createPresentationWindow('lowerThird', targetFile);
+      ltWin = createPresentationWindow('lowerThird', ltTargetFile);
     }
 
-    if (currentPresentationFile.lowerThird !== targetFile) {
-      currentPresentationFile.lowerThird = targetFile;
+    if (currentPresentationFile.lowerThird !== ltTargetFile) {
+      currentPresentationFile.lowerThird = ltTargetFile;
       const primary = screen.getPrimaryDisplay();
       const ltDisplay = screen.getDisplayMatching(ltWin.getBounds());
-      loadPresentationEntry(ltWin, targetFile, ltDisplay.id === primary.id);
+      loadPresentationEntry(ltWin, ltTargetFile, ltDisplay.id === primary.id, true);
       ltWin.webContents.once("did-finish-load", () => {
         if (ltWin && !ltWin.isDestroyed()) {
-          sendDisplayVerse(ltWin, payload, 'lowerThird');
+          sendDisplayVerse(ltWin, ltPayload, 'lowerThird');
         }
       });
     } else {
       if (ltWin.webContents.isLoading()) {
         ltWin.webContents.once("did-finish-load", () => {
           if (ltWin && !ltWin.isDestroyed()) {
-            sendDisplayVerse(ltWin, payload, 'lowerThird');
+            sendDisplayVerse(ltWin, ltPayload, 'lowerThird');
           }
         });
       } else {
-        sendDisplayVerse(ltWin, payload, 'lowerThird');
+        sendDisplayVerse(ltWin, ltPayload, 'lowerThird');
       }
     }
   } else {
@@ -971,6 +995,33 @@ app.whenReady().then(() => {
   ipcMain.handle("obs-regenerate-password", () => (obsServer ? obsServer.regeneratePassword() : null));
   ipcMain.on("obs-update-state", (_, state) => {
     if (obsServer) obsServer.updateState(state);
+  });
+
+  // Durable offline song list cache stored on disk (survives offline startup & cache clears)
+  const offlineSongsCachePath = path.join(app.getPath("userData"), "songs-offline-cache.json");
+  ipcMain.handle("save-songs-local", (_, songsList) => {
+    try {
+      if (!Array.isArray(songsList)) return { ok: false };
+      fs.writeFileSync(
+        offlineSongsCachePath,
+        JSON.stringify({ updatedAt: new Date().toISOString(), songs: songsList }),
+        "utf8"
+      );
+      return { ok: true, count: songsList.length };
+    } catch (err) {
+      console.warn("[MAIN] save-songs-local failed:", err.message);
+      return { ok: false, error: err.message };
+    }
+  });
+  ipcMain.handle("load-songs-local", () => {
+    try {
+      if (!fs.existsSync(offlineSongsCachePath)) return [];
+      const parsed = JSON.parse(fs.readFileSync(offlineSongsCachePath, "utf8"));
+      return Array.isArray(parsed?.songs) ? parsed.songs : [];
+    } catch (err) {
+      console.warn("[MAIN] load-songs-local failed:", err.message);
+      return [];
+    }
   });
 
   const notifyDisplaysChanged = () => {

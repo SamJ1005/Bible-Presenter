@@ -19,6 +19,7 @@ const JUSTIFY_MAP = {
   left: "flex-start",
   center: "center",
   right: "flex-end",
+  justify: "center",
 };
 
 const V_ALIGN_MAP = {
@@ -255,11 +256,29 @@ const TextRenderer = ({
     isEditMode,
   ]);
 
-  // Custom HTML slide rendering
+  // Custom HTML slide rendering (songs & custom playlist slides)
   if (isCustomSlide) {
     const customSize = data.customFontSize || "7vw";
     const matchVw = String(customSize).match(/^([\d.]+)vw$/i);
     const resolvedFontSize = matchVw ? `${parseFloat(matchVw[1]) * vwUnit}px` : customSize;
+
+    // Resolve distinct font files for Tamil bold/regular because TamilBibleFont only loads SemiBold.
+    const rawFam = tamilFontFamily || '"TamilBibleFont", Arial, sans-serif';
+    const isTamilDefaultFam = /TamilBibleFont|NotoSansTamil/i.test(rawFam);
+    let customFontFamily = rawFam;
+    let customFontWeight = slideStyle.bold === false ? 400 : 700;
+    if (isTamilDefaultFam) {
+      if (slideStyle.bold === false) {
+        customFontFamily = '"NotoSansTamilRegular", "TamilBibleFont", Arial, sans-serif';
+        customFontWeight = 400;
+      } else if (slideStyle.bold === true) {
+        customFontFamily = '"NotoSansTamilBlack", "NotoSansTamilBold", "TamilBibleFont", Arial, sans-serif';
+        customFontWeight = 700;
+      }
+    }
+
+    const customLineHeight = slideStyle.lineHeight || 1.3;
+    const customAlign = slideStyle.textAlign || "center";
 
     return (
       <div
@@ -270,22 +289,33 @@ const TextRenderer = ({
           height: "100%",
           display: "flex",
           alignItems: V_ALIGN_MAP[slideStyle.textBox.vAlign] || "center",
-          justifyContent: JUSTIFY_MAP[slideStyle.textAlign] || "center",
-          padding: `${padTop * vhUnit}px ${padRight * vwUnit}px ${padBottom * vhUnit}px ${padLeft * vwUnit}px`,
+          justifyContent: JUSTIFY_MAP[customAlign] || "center",
+          padding: `${Math.max(3, padTop) * vhUnit}px ${Math.max(4, padRight) * vwUnit}px ${Math.max(3, padBottom) * vhUnit}px ${Math.max(4, padLeft) * vwUnit}px`,
           boxSizing: "border-box",
           color: textColor,
-          fontFamily: tamilFontFamily,
+          fontFamily: customFontFamily,
           fontSize: resolvedFontSize,
-          textAlign: slideStyle.textAlign,
-          fontWeight: slideStyle.bold === false ? 400 : 700,
+          textAlign: customAlign,
+          lineHeight: customLineHeight,
+          fontWeight: customFontWeight,
           fontStyle,
           textDecoration,
+          textDecorationSkipInk: "none",
+          WebkitTextDecorationSkipInk: "none",
           letterSpacing: letterSpacingPx,
+          // Subtle synthetic bold reinforcement for system/fallback fonts when bold is explicitly on
+          textShadow: slideStyle.bold === true && !isTamilDefaultFam ? "0 0 0.6px currentColor" : undefined,
         }}
       >
         <div
           className="verse-rich-text"
-          style={{ width: "100%", wordBreak: "keep-all", overflowWrap: "anywhere" }}
+          style={{
+            width: "100%",
+            textAlign: customAlign,
+            textAlignLast: customAlign === "justify" ? "center" : undefined,
+            wordBreak: "keep-all",
+            overflowWrap: "anywhere",
+          }}
           dangerouslySetInnerHTML={{ __html: data.customHtml || "" }}
         />
       </div>

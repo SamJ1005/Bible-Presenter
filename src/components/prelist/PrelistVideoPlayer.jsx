@@ -61,6 +61,8 @@ export default function PrelistVideoPlayer({ src, rawPath, name, theme, item, is
         action,
         currentTime: time,
         isPlaying: playing,
+        volume: isMuted ? 0 : volume,
+        isMuted: Boolean(isMuted),
         isLooping,
       });
     }
@@ -107,6 +109,17 @@ export default function PrelistVideoPlayer({ src, rawPath, name, theme, item, is
           if (cmd.currentTime !== undefined && Math.abs(videoRef.current.currentTime - cmd.currentTime) > 1.0) {
             videoRef.current.currentTime = cmd.currentTime;
             setCurrentTime(cmd.currentTime);
+          }
+        } else if (cmd.action === "volume") {
+          if (cmd.volume !== undefined) {
+            const nextVol = Math.max(0, Math.min(1, Number(cmd.volume)));
+            setVolume(nextVol);
+            videoRef.current.volume = nextVol;
+          }
+          if (cmd.isMuted !== undefined) {
+            const nextMuted = Boolean(cmd.isMuted);
+            setIsMuted(nextMuted);
+            videoRef.current.muted = nextMuted;
           }
         } else if (cmd.action === "loop") {
           if (cmd.isLooping !== undefined) {

@@ -1,5 +1,7 @@
-body {
+html, body {
     margin: 0;
+    height: 100%;
+    overflow: hidden;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Open Sans", "Helvetica Neue", sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -178,6 +180,46 @@ html.dark .search-container:focus-within {
     animation-name: christmasSnowFall;
     animation-timing-function: linear;
     animation-iteration-count: infinite;
+}
+
+/* Consistent hover effects across lists in all tabs (Bible, Playlist, Songs) */
+.book-item,
+.chapter-item,
+.verse-item,
+.recent-item,
+.chapter-table-row,
+.queue-item,
+.song-list-item,
+.song-slide-card {
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.book-item:not(.selected):hover,
+.chapter-item:not(.selected):hover,
+.verse-item:not(.selected):hover,
+.recent-item:hover,
+.chapter-table-row:not(.selected):hover,
+.queue-item:not(.active):hover,
+.song-list-item:not(.selected):not(.pinned):hover {
+    background: rgba(0, 51, 153, 0.08) !important;
+}
+
+html.dark .book-item:not(.selected):hover,
+html.dark .chapter-item:not(.selected):hover,
+html.dark .verse-item:not(.selected):hover,
+html.dark .recent-item:hover,
+html.dark .chapter-table-row:not(.selected):hover,
+html.dark .queue-item:not(.active):hover,
+html.dark .song-list-item:not(.selected):not(.pinned):hover {
+    background: rgba(0, 255, 153, 0.10) !important;
+}
+
+.song-slide-card:hover {
+    border-color: rgba(0, 51, 153, 0.55) !important;
+}
+
+html.dark .song-slide-card:hover {
+    border-color: rgba(0, 255, 153, 0.55) !important;
 }
 
 /* GLOBAL SCROLLBAR STYLE */

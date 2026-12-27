@@ -45,7 +45,7 @@ export function buildPresentationPayload(params = {}, helpers = {}) {
 
   const commonSettings = {
     presentationDimensions,
-    presentationLayout: "fullscreen",
+    presentationLayout: params.presentationLayout ?? "fullscreen",
     presentationBgType: settings.presentationBgType ?? "color",
     presentationBgImage: settings.presentationBgImage ?? "",
     presentationBgFit: settings.presentationBgFit ?? "fill",
@@ -56,6 +56,20 @@ export function buildPresentationPayload(params = {}, helpers = {}) {
       settings.lowerThirdBgType ?? (settings.lowerThirdBgImage ? "image" : "transparent"),
     lowerThirdBgColor: settings.lowerThirdBgColor ?? "#000000",
     lowerThirdBgOpacity: settings.lowerThirdBgOpacity ?? 0.75,
+    lowerThirdTemplate: params.lowerThirdTemplate ?? settings.lowerThirdTemplate ?? "full",
+    lowerThirdTextPos: settings.lowerThirdTextPos ?? null,
+    songLtBgType: settings.songLtBgType ?? "transparent",
+    songLtBgColor: settings.songLtBgColor ?? "#000000",
+    songLtBgImage: settings.songLtBgImage ?? "",
+    songLtBgOpacity: settings.songLtBgOpacity ?? 0.72,
+    songLtBottomPad: settings.songLtBottomPad ?? 8,
+    songLtHeight: settings.songLtHeight ?? 11,
+    verseLtBgColor: settings.verseLtBgColor ?? "#ffffff",
+    verseLtBorderColor: settings.verseLtBorderColor ?? "#7a1c1c",
+    verseLtTextColor: settings.verseLtTextColor ?? "#111111",
+    verseLtBgOpacity: settings.verseLtBgOpacity ?? 0.96,
+    verseLtSidePad: settings.verseLtSidePad ?? 11,
+    verseLtBottomPad: settings.verseLtBottomPad ?? 6,
     presentationBgColor: settings.presentationBgColor ?? settings.presentationSolidColor ?? "black",
     presentationTextColor: settings.presentationTextColor ?? "white",
     lowerThirdTextColor: settings.lowerThirdTextColor ?? "white",
@@ -79,6 +93,9 @@ export function buildPresentationPayload(params = {}, helpers = {}) {
     return {
       viewMode: viewMode || "prelist",
       type: "custom",
+      isSongSlide: params.isSongSlide === true,
+      isSongLowerThird: params.isSongLowerThird === true,
+      dualSongLtPayload: params.dualSongLtPayload || undefined,
       customHtml: params.customHtml || "",
       customFontSize: params.customFontSize || "7vw",
       layoutOverrides: layoutOverrides || null,
@@ -165,9 +182,16 @@ export default function usePresentation({ getTamilVerse, getEnglishVerse, tamilB
     }
 
     const payload = buildPayload(params);
-    lastPayloadParamsRef.current = params;
+    if (!params.isSongLowerThird) {
+      lastPayloadParamsRef.current = params;
+    }
 
     try {
+      window.dispatchEvent(
+        new CustomEvent("ss-presentation-sent", {
+          detail: { isSong: Boolean(params.isSongSlide), type, viewMode: params.viewMode || "bible" },
+        })
+      );
       window.electron?.sendPresentation?.(payload);
     } catch (e) {
       console.error("sendToPresentation error", e);

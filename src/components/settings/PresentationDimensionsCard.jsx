@@ -128,8 +128,8 @@ const PresentationDimensionsCard = ({ settings, setSettings, theme }) => {
         Fixed logical canvas size shared by the preview and live presentation output (CONTAIN scaling, no cropping or stretching).
       </div>
 
-      {/* Presets */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", marginBottom: current.preset === "custom" ? "12px" : "4px" }}>
+      {/* Presets — compact single row for all 3 options */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "8px", marginBottom: current.preset === "custom" ? "12px" : "4px" }}>
         {PRESENTATION_DIMENSION_PRESETS.map((preset) => {
           const isSelected = current.preset === preset.id;
           return (

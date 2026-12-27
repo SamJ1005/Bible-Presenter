@@ -98,20 +98,23 @@ const LiveOutputHostCard = ({ theme }) => {
             <span>Enable Live Output Web Host</span>
           </label>
 
-          {info.enabled && (
-            <>
+          {info.enabled && (() => {
+            // Use one unified LAN IP URL so the same link works on this PC AND other devices on the Wi-Fi
+            const primaryUrl = (info.lanUrls && info.lanUrls[0]) || info.localhostUrl;
+            const extraUrls = (info.lanUrls || []).slice(1);
+            return (
               <div>
                 <div style={{ fontSize: "11px", fontWeight: 600, opacity: 0.8, marginBottom: "4px" }}>
-                  This Device (Localhost)
+                  Live Output URL (Works on this PC &amp; other devices on same Wi-Fi)
                 </div>
                 <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
                   <input
                     type="text"
                     readOnly
-                    value={info.localhostUrl}
+                    value={primaryUrl}
                     style={{
                       flex: 1,
-                      minWidth: "220px",
+                      minWidth: "240px",
                       padding: "6px 10px",
                       borderRadius: "6px",
                       fontSize: "12px",
@@ -123,7 +126,8 @@ const LiveOutputHostCard = ({ theme }) => {
                   />
                   <button
                     type="button"
-                    onClick={() => copyUrl(info.localhostUrl)}
+                    title="Copy Live Output URL"
+                    onClick={() => copyUrl(primaryUrl)}
                     style={{
                       padding: "6px 12px",
                       borderRadius: "6px",
@@ -139,7 +143,8 @@ const LiveOutputHostCard = ({ theme }) => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => window.api?.openExternalUrl?.(info.localhostUrl)}
+                    title="Open Live Output in browser"
+                    onClick={() => window.api?.openExternalUrl?.(primaryUrl)}
                     style={{
                       padding: "6px 12px",
                       borderRadius: "6px",
@@ -154,55 +159,14 @@ const LiveOutputHostCard = ({ theme }) => {
                     Open
                   </button>
                 </div>
+                {extraUrls.length > 0 && (
+                  <div style={{ marginTop: "6px", fontSize: "11px", color: isDark ? "#999" : "#666" }}>
+                    Alternate network: {extraUrls.join(", ")}
+                  </div>
+                )}
               </div>
-
-              {info.lanUrls?.length > 0 && (
-                <div>
-                  <div style={{ fontSize: "11px", fontWeight: 600, opacity: 0.8, marginBottom: "4px" }}>
-                    Other Devices on Same Wi-Fi / LAN
-                  </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                    {info.lanUrls.map((url) => (
-                      <div key={url} style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
-                        <input
-                          type="text"
-                          readOnly
-                          value={url}
-                          style={{
-                            flex: 1,
-                            minWidth: "220px",
-                            padding: "6px 10px",
-                            borderRadius: "6px",
-                            fontSize: "12px",
-                            fontFamily: "Consolas, monospace",
-                            border: `1px solid ${border}`,
-                            background: inputBg,
-                            color: accent,
-                          }}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => copyUrl(url)}
-                          style={{
-                            padding: "6px 12px",
-                            borderRadius: "6px",
-                            border: `1px solid ${border}`,
-                            background: "transparent",
-                            color: "inherit",
-                            fontWeight: 600,
-                            fontSize: "12px",
-                            cursor: "pointer",
-                          }}
-                        >
-                          Copy
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </>
-          )}
+            );
+          })()}
         </div>
       )}
     </div>

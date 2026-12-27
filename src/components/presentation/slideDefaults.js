@@ -87,7 +87,7 @@ export function normalizeSlideStyle(slideStyle) {
     bold: typeof s.bold === "boolean" ? s.bold : null,
     italic: Boolean(s.italic),
     underline: Boolean(s.underline),
-    textAlign: ["left", "center", "right"].includes(s.textAlign) ? s.textAlign : "center",
+    textAlign: ["left", "center", "right", "justify"].includes(s.textAlign) ? s.textAlign : "center",
     lineHeight: Number.isFinite(Number(s.lineHeight)) && Number(s.lineHeight) > 0 ? Number(s.lineHeight) : null,
     letterSpacing: Number.isFinite(Number(s.letterSpacing)) ? Number(s.letterSpacing) : 0,
     textColor: s.textColor || null,
@@ -102,7 +102,7 @@ export function normalizeSlideStyle(slideStyle) {
       y: tb.y !== null && tb.y !== undefined && Number.isFinite(Number(tb.y)) ? Number(tb.y) : null,
       width: tb.width !== null && tb.width !== undefined && Number.isFinite(Number(tb.width)) ? Number(tb.width) : null,
       height: tb.height !== null && tb.height !== undefined && Number.isFinite(Number(tb.height)) ? Number(tb.height) : null,
-      hAlign: ["left", "center", "right"].includes(tb.hAlign) ? tb.hAlign : "center",
+      hAlign: ["left", "center", "right", "justify"].includes(tb.hAlign) ? tb.hAlign : "center",
       vAlign: ["top", "center", "bottom"].includes(tb.vAlign) ? tb.vAlign : "center",
     },
     referenceBox: {
@@ -183,4 +183,24 @@ export function normalizeMediaUrl(u) {
   if (/^file:\/\/\//i.test(u)) return u.replace(/^file:\/\/\//i, "local-file:///");
   if (/^file:\/\//i.test(u)) return u.replace(/^file:\/\//i, "local-file:///");
   return u;
+}
+
+/**
+ * Returns settings with song-specific fullscreen background overrides applied.
+ * If songBgType is missing or "same", falls back to the verse (Bible + Prelist) background.
+ */
+export function resolveSongBgSettings(settings = {}) {
+  const s = settings && typeof settings === "object" ? settings : {};
+  const mode = s.songBgType || "same";
+  if (mode === "same") return s;
+  return {
+    ...s,
+    presentationBgType: mode,
+    presentationBgImage: mode === "image" ? (s.songBgImage || "") : "",
+    presentationBgImageName: mode === "image" ? (s.songBgImageName || "") : "",
+    presentationBgColor: s.songBgColor || "#1a1a2e",
+    presentationBgFit: s.songBgFit || s.presentationBgFit || "fill",
+    presentationBgOpacity:
+      s.songBgOpacity !== undefined ? s.songBgOpacity : (s.presentationBgOpacity !== undefined ? s.presentationBgOpacity : 1),
+  };
 }

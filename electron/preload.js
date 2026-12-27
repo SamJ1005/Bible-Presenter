@@ -53,6 +53,10 @@ contextBridge.exposeInMainWorld("api", {
   checkForUpdates: () => ipcRenderer.invoke("check-for-updates"),
   openExternalUrl: (url) => ipcRenderer.invoke("open-external-url", url),
 
+  // Durable offline song cache (survives offline startup without 5MB localStorage limit)
+  saveSongsLocal: (songs) => ipcRenderer.invoke("save-songs-local", songs),
+  loadSongsLocal: () => ipcRenderer.invoke("load-songs-local"),
+
   // Live Output Host (multi-device localhost/LAN mirror)
   getLiveOutputInfo: () => ipcRenderer.invoke("live-output-get-info"),
   setLiveOutputEnabled: (enabled) => ipcRenderer.invoke("live-output-set-enabled", enabled),

@@ -29,13 +29,6 @@ export const PRESENTATION_DIMENSION_PRESETS = [
     height: 768,
   },
   {
-    id: "21:9",
-    label: "21:9 — 2560 × 1080",
-    shortLabel: "21:9",
-    width: 2560,
-    height: 1080,
-  },
-  {
     id: "custom",
     label: "Custom dimensions",
     shortLabel: "Custom",
@@ -112,10 +105,6 @@ export function formatAspectRatio(width, height) {
   const rw = Math.round(w / divisor);
   const rh = Math.round(h / divisor);
   const decimal = (w / h).toFixed(2);
-  // Show exact 21:9 label for 2560x1080 (exact GCD is 64:27)
-  if (w === 2560 && h === 1080) {
-    return `21:9 (${decimal}:1)`;
-  }
   if (rw > 40 || rh > 40) {
     return `${decimal}:1`;
   }
@@ -131,7 +120,6 @@ export function getShortAspectRatio(width, height) {
   if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
     return "16:9";
   }
-  if (w === 2560 && h === 1080) return "21:9";
   const divisor = gcd(w, h);
   const rw = Math.round(w / divisor);
   const rh = Math.round(h / divisor);

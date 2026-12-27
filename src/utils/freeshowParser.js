@@ -112,29 +112,36 @@ function parseSlideTagHeader(line) {
 }
 
 /**
- * Parses FreeShow-style raw lyrics text (blank lines split slides, manual [Tag] headers preserved verbatim)
- * into an array of slide objects. Used by New Song modal, full-page Edit Text, and .txt imports.
+ * Parses FreeShow-style raw lyrics text (blank lines split slides, manual [Tag] headers preserved verbatim).
+ * A manual tag like [Chorus] carries forward to all following blank-line paragraphs until another [Tag] appears.
  */
 export function parseLyricsToSlides(rawLyrics, defaultTag = "") {
   const normalized = String(rawLyrics || "").replace(/\r\n|\r/g, "\n");
   if (!normalized.trim()) return [];
   const sections = normalized.split(/\n[ \t\u00a0]*\n+/).map((s) => s.trim()).filter(Boolean);
+  let activeTag = defaultTag || "";
   return sections.map((block, idx) => {
     const lines = block.split("\n");
-    let group = defaultTag ? `${defaultTag} ${idx + 1}` : "";
-    let text = block;
     const headerTag = parseSlideTagHeader(lines[0]);
+    let group = activeTag;
+    let isInheritedTag = Boolean(activeTag);
+    let text = block;
     if (headerTag !== null && lines.length > 1) {
+      activeTag = headerTag;
       group = headerTag;
+      isInheritedTag = false;
       text = lines.slice(1).join("\n").trim();
     } else if (headerTag !== null && lines.length === 1 && /^\[.+\]$/.test(lines[0].trim())) {
       // Allow an empty slide created solely with a manual [Tag] while typing
+      activeTag = headerTag;
       group = headerTag;
+      isInheritedTag = false;
       text = "";
     }
     return {
       id: `sl_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
       group,
+      isInheritedTag,
       text,
     };
   });
@@ -142,14 +149,18 @@ export function parseLyricsToSlides(rawLyrics, defaultTag = "") {
 
 /**
  * Serializes slides back into FreeShow editable text format.
- * Only writes [Tag] headers for slides that actually have a manual tag.
+ * Only writes [Tag] header when the tag changes from the previous slide so grouped
+ * paragraphs under [Chorus] round-trip cleanly without repeating [Chorus] every paragraph.
  */
 export function slidesToLyricsText(slides = []) {
+  let prevLabel = null;
   return (slides || [])
     .map((sl) => {
       const label = String(sl.group || "").trim();
       const body = String(sl.text || "");
-      return label ? `[${label}]\n${body}` : body;
+      const emitHeader = Boolean(label) && label !== prevLabel;
+      prevLabel = label;
+      return emitHeader ? `[${label}]\n${body}` : body;
     })
     .join("\n\n");
 }

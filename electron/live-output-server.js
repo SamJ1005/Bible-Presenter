@@ -264,7 +264,7 @@ function getOutputViewerHtml() {
 
   function safeImgUrl(img) {
     if (!img || typeof img !== "string") return "";
-    if (/^(https?:|data:|\/bg-cache\/)/i.test(img)) return img;
+    if (/^(https?:|data:|\\/bg-cache\\/)/i.test(img)) return img;
     let norm = img.replace(/\\\\/g, "/").replace(/^\\//, "");
     if (norm.startsWith("public/")) norm = norm.slice(7);
     if (norm.startsWith("dist/")) norm = norm.slice(5);
@@ -348,6 +348,9 @@ function getOutputViewerHtml() {
       customArea.style.fontStyle = st.italic ? "italic" : "normal";
       customArea.style.textDecoration = st.underline ? "underline" : "none";
       customArea.style.textAlign = st.textAlign || "center";
+      customArea.style.textAlignLast = st.textAlign === "justify" ? "center" : "auto";
+      const va = (st.textBox && st.textBox.vAlign) || "center";
+      customArea.style.alignItems = va === "top" ? "flex-start" : (va === "bottom" ? "flex-end" : "center");
       customArea.style.lineHeight = String(st.lineHeight || 1.32);
       customArea.style.letterSpacing = st.letterSpacing ? (st.letterSpacing + "px") : "normal";
       customArea.innerHTML = p.customHtml || "";
@@ -355,18 +358,17 @@ function getOutputViewerHtml() {
       const trDur = Number(p.transitionDuration !== undefined ? p.transitionDuration : (s.transitionDuration || 0));
       const useTr = p.enableTransition !== false && s.enableTransition !== false && trType && trType !== "none" && trDur > 0;
       if (useTr && typeof customArea.animate === "function") {
-        let fromTf = "none";
-        if (trType === "slide-left") fromTf = "translateX(20%)";
-        else if (trType === "slide-right") fromTf = "translateX(-20%)";
-        else if (trType === "slide-up") fromTf = "translateY(20%)";
-        else if (trType === "zoom") fromTf = "scale(0.88)";
+        let fromFrame = { opacity: 0, transform: "none" };
+        if (trType === "blur") fromFrame = { opacity: 0, filter: "blur(16px)", transform: "scale(1.03)" };
+        else if (trType === "slide" || trType === "slide-left") fromFrame = { opacity: 0.15, transform: "translateX(35%)" };
+        else if (trType === "slide-right") fromFrame = { opacity: 0.15, transform: "translateX(-35%)" };
+        else if (trType === "slide-up") fromFrame = { opacity: 0.15, transform: "translateY(35%)" };
+        else if (trType === "spin") fromFrame = { opacity: 0, transform: "rotate(-180deg) scale(0.4)" };
+        else if (trType === "zoom") fromFrame = { opacity: 0, transform: "scale(0.75)" };
         try {
           customArea.animate(
-            [
-              { opacity: 0, transform: fromTf },
-              { opacity: 1, transform: "none" },
-            ],
-            { duration: Math.min(2500, trDur), easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+            [fromFrame, { opacity: 1, filter: "blur(0px)", transform: "none" }],
+            { duration: Math.min(3000, trDur), easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
           );
         } catch {}
       }

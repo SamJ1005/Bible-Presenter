@@ -53,6 +53,8 @@ function createObsServer({ app, getMainWin }) {
     songs: [],
     liveSongId: null,
     liveSlideId: null,
+    liveLtSongId: null,
+    liveLtSlideId: null,
     theme: {
       width: 1920,
       height: 1080,
@@ -62,9 +64,26 @@ function createObsServer({ app, getMainWin }) {
       bgFit: "fill",
       bgOpacity: 1,
       textColor: "#ffffff",
+      songBgType: "color",
+      songBgColor: "#000000",
+      songBgImage: "",
+      songBgFit: "fill",
+      songBgOpacity: 1,
+      songTextColor: "#ffffff",
+      songLtBgType: "transparent",
+      songLtBgColor: "#000000",
+      songLtBgImage: "",
+      songLtBgOpacity: 0.72,
+      songLtHeight: 11,
+      songLtBottomPad: 8,
     },
   };
 
+  const bgCaches = {
+    bible: { buf: null, mime: "image/png", key: "" },
+    song: { buf: null, mime: "image/png", key: "" },
+    songLt: { buf: null, mime: "image/png", key: "" },
+  };
   let cachedBgBuf = null;
   let cachedBgMime = "image/png";
   let cachedBgKey = "";
@@ -101,21 +120,24 @@ function createObsServer({ app, getMainWin }) {
     return p;
   };
 
-  const refreshBgCache = (rawImg) => {
+  const refreshNamedBgCache = (slot, rawImg, apiPath) => {
+    const cache = bgCaches[slot];
     if (!rawImg || typeof rawImg !== "string") {
-      cachedBgBuf = null;
-      cachedBgKey = "";
+      cache.buf = null;
+      cache.key = "";
+      if (slot === "bible") { cachedBgBuf = null; cachedBgKey = ""; }
       return "";
     }
     if (/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.test(rawImg)) {
       const m = rawImg.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
       const hash = crypto.createHash("sha1").update(rawImg).digest("hex").slice(0, 12);
-      if (hash !== cachedBgKey) {
-        cachedBgMime = m[1];
-        cachedBgBuf = Buffer.from(m[2], "base64");
-        cachedBgKey = hash;
+      if (hash !== cache.key) {
+        cache.mime = m[1];
+        cache.buf = Buffer.from(m[2], "base64");
+        cache.key = hash;
       }
-      return `/api/bg?v=${hash}`;
+      if (slot === "bible") { cachedBgBuf = cache.buf; cachedBgMime = cache.mime; cachedBgKey = cache.key; }
+      return `${apiPath}?v=${hash}`;
     }
     if (/^https?:\/\//i.test(rawImg)) return rawImg;
     let norm = rawImg.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\//, "");
@@ -124,6 +146,8 @@ function createObsServer({ app, getMainWin }) {
     if (norm.startsWith("templates/") || norm.startsWith("wallpapers/")) return "/" + norm;
     return "";
   };
+
+  const refreshBgCache = (rawImg) => refreshNamedBgCache("bible", rawImg, "/api/bg");
 
   const isTokenValid = (req, reqUrl) => {
     const queryToken = reqUrl.searchParams.get("token") || "";
@@ -151,7 +175,14 @@ function createObsServer({ app, getMainWin }) {
     const merged = { ...currentState, ...(nextState || {}) };
     if (merged.theme && typeof merged.theme === "object") {
       const safeBg = refreshBgCache(merged.theme.bgImage);
-      merged.theme = { ...merged.theme, bgImage: safeBg };
+      const safeSongBg = refreshNamedBgCache("song", merged.theme.songBgImage, "/api/song-bg");
+      const safeSongLtBg = refreshNamedBgCache("songLt", merged.theme.songLtBgImage, "/api/song-lt-bg");
+      merged.theme = {
+        ...merged.theme,
+        bgImage: safeBg,
+        songBgImage: safeSongBg,
+        songLtBgImage: safeSongLtBg,
+      };
     }
     if (Array.isArray(merged.playlistItems)) {
       const validIds = new Set();
@@ -793,6 +824,10 @@ function createObsServer({ app, getMainWin }) {
   const params = new URLSearchParams(window.location.search);
   let token = params.get("token") || "";
   let dockMode = "bible"; // "bible" | "playlist" | "songs"
+  let songDockSubMode = "fullscreen"; // "fullscreen" | "lt"
+  let songSortBy = (() => {
+    try { return localStorage.getItem("obs_dock_song_sort") || "name-asc"; } catch { return "name-asc"; }
+  })();
   let viewLevel = "books"; // "books" | "chapters" | "verses"
   let selectedSongId = null;
   let songQuery = "";
@@ -867,24 +902,29 @@ function createObsServer({ app, getMainWin }) {
     }
   }
 
-  function buildMiniBg(st) {
+  function buildMiniBg(st, isSong) {
     const t = (st && st.theme) || {};
     const bg = document.createElement("div");
     bg.className = "mini-bg";
-    const op = t.bgOpacity !== undefined ? Number(t.bgOpacity) : 1;
+    const bgType = isSong ? (t.songBgType || t.bgType) : t.bgType;
+    const bgColor = isSong ? (t.songBgColor || t.bgColor) : t.bgColor;
+    const bgImage = isSong ? (t.songBgImage || t.bgImage) : t.bgImage;
+    const bgFit = isSong ? (t.songBgFit || t.bgFit) : t.bgFit;
+    const rawOp = isSong && t.songBgOpacity !== undefined ? t.songBgOpacity : t.bgOpacity;
+    const op = rawOp !== undefined ? Number(rawOp) : 1;
     bg.style.opacity = String(isFinite(op) ? op : 1);
-    const fit = t.bgFit === "cover" ? "cover" : (t.bgFit === "contain" ? "contain" : "100% 100%");
+    const fit = bgFit === "cover" ? "cover" : (bgFit === "contain" ? "contain" : "100% 100%");
     bg.style.backgroundSize = fit;
-    if (t.bgType === "image" && t.bgImage) {
-      const imgUrl = t.bgImage.startsWith("/api/bg") && token
-        ? t.bgImage + (t.bgImage.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(token)
-        : t.bgImage;
+    if (bgType === "image" && bgImage) {
+      const imgUrl = (bgImage.startsWith("/api/") && token)
+        ? bgImage + (bgImage.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(token)
+        : bgImage;
       bg.style.backgroundImage = 'url("' + imgUrl + '")';
       bg.style.backgroundColor = "#000";
-    } else if (t.bgType === "white") {
+    } else if (bgType === "white") {
       bg.style.backgroundColor = "#fff";
-    } else if (t.bgType === "custom") {
-      bg.style.backgroundColor = t.bgColor || "#000";
+    } else if (bgType === "custom") {
+      bg.style.backgroundColor = bgColor || "#000";
     } else {
       bg.style.backgroundColor = "#000";
     }
@@ -899,7 +939,7 @@ function createObsServer({ app, getMainWin }) {
     return url;
   }
 
-  function createMiniSlideCard({ label, badge, text, indexText, tamilText, englishText, primaryTranslation, chorus, live, fileType, thumbUrl, style, st, onClick }) {
+  function createMiniSlideCard({ label, badge, text, indexText, tamilText, englishText, primaryTranslation, chorus, live, fileType, thumbUrl, style, st, isSong, isLt, onClick }) {
     const card = document.createElement("div");
     card.className = "slide-card" + (live ? " live" : (chorus ? " chorus" : ""));
 
@@ -957,12 +997,49 @@ function createObsServer({ app, getMainWin }) {
       stage.appendChild(content);
     } else if (isImgType) {
       appendImgPlaceholder();
+    } else if (isLt) {
+      const t = (st && st.theme) || {};
+      stage.style.backgroundImage = "linear-gradient(45deg, #2a2d32 25%, transparent 25%), linear-gradient(-45deg, #2a2d32 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #2a2d32 75%), linear-gradient(-45deg, transparent 75%, #2a2d32 75%)";
+      stage.style.backgroundSize = "10px 10px";
+      stage.style.backgroundPosition = "0 0, 0 5px, 5px -5px, -5px 0px";
+      stage.style.backgroundColor = "#1a1c20";
+      const wrap = document.createElement("div");
+      const botPad = t.songLtBottomPad !== undefined ? Number(t.songLtBottomPad) : 8;
+      const barH = t.songLtHeight !== undefined ? Number(t.songLtHeight) : 11;
+      wrap.style.cssText = "position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding-bottom:" + botPad + "%;box-sizing:border-box;";
+      const bar = document.createElement("div");
+      bar.style.cssText = "width:100%;min-height:" + Math.max(20, barH * 1.4) + "%;display:flex;align-items:center;justify-content:center;padding:2px 6px;box-sizing:border-box;overflow:hidden;";
+      const ltType = t.songLtBgType || "transparent";
+      const op = t.songLtBgOpacity !== undefined ? Number(t.songLtBgOpacity) : 0.72;
+      if (ltType === "color") {
+        const hex = String(t.songLtBgColor || "#000000").replace("#", "");
+        let rgba = "rgba(0,0,0," + op + ")";
+        if (/^[0-9a-fA-F]{6}$/.test(hex)) {
+          rgba = "rgba(" + parseInt(hex.slice(0,2),16) + "," + parseInt(hex.slice(2,4),16) + "," + parseInt(hex.slice(4,6),16) + "," + op + ")";
+        }
+        bar.style.backgroundColor = rgba;
+      } else if (ltType === "image" && t.songLtBgImage) {
+        bar.style.backgroundImage = 'url("' + withAuthToken(t.songLtBgImage) + '")';
+        bar.style.backgroundSize = "100% 100%";
+      }
+      const tx = document.createElement("div");
+      tx.style.cssText = "width:100%;font-family:'TamilBibleFont',Arial,sans-serif;font-size:8.5px;line-height:1.25;white-space:pre-line;word-break:break-word;text-shadow:0 1px 4px rgba(0,0,0,0.9);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;";
+      tx.style.color = (style && style.textColor) || "#ffffff";
+      tx.style.textAlign = (style && style.textAlign) || "center";
+      tx.style.fontWeight = (style && style.bold === false) ? "400" : "700";
+      tx.style.fontStyle = (style && style.italic) ? "italic" : "normal";
+      tx.textContent = text || "";
+      bar.appendChild(tx);
+      wrap.appendChild(bar);
+      stage.appendChild(wrap);
     } else {
-      stage.appendChild(buildMiniBg(st));
+      stage.appendChild(buildMiniBg(st, isSong));
       const content = document.createElement("div");
       content.className = "mini-content";
       const t = (st && st.theme) || {};
-      const resolvedColor = (style && style.textColor) || t.textColor || (t.bgType === "white" ? "#000" : "#fff");
+      const activeBgType = isSong ? (t.songBgType || t.bgType) : t.bgType;
+      const defaultTxt = isSong ? (t.songTextColor || t.textColor) : t.textColor;
+      const resolvedColor = (style && style.textColor) || defaultTxt || (activeBgType === "white" ? "#000" : "#fff");
       content.style.color = resolvedColor;
       if (resolvedColor === "#000" || resolvedColor === "#000000") content.style.textShadow = "none";
 
@@ -1027,28 +1104,61 @@ function createObsServer({ app, getMainWin }) {
       backBtn.style.display = "inline-block";
       backBtn.textContent = "← Songs";
       listBody.innerHTML = "";
-      const slides = Array.isArray(openSong.slides) ? openSong.slides : [];
+
+      // Fullscreen | LT (2-Line) switch bar inside OBS Dock
+      const modeBar = document.createElement("div");
+      modeBar.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:8px;padding:3px;border-radius:7px;background:var(--surface);border:1px solid var(--border);";
+      [
+        { id: "fullscreen", label: "Fullscreen" },
+        { id: "lt", label: "LT (2-Line)" },
+      ].forEach((m) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        const active = songDockSubMode === m.id;
+        btn.textContent = m.label;
+        btn.style.cssText = "cursor:pointer;padding:5px 8px;border-radius:5px;border:none;font-size:11px;font-weight:" + (active ? "700" : "500") + ";background:" + (active ? "var(--accent-soft)" : "transparent") + ";color:" + (active ? "var(--accent)" : "var(--muted)") + ";";
+        btn.onclick = () => {
+          songDockSubMode = m.id;
+          renderState(latestState);
+        };
+        modeBar.appendChild(btn);
+      });
+      listBody.appendChild(modeBar);
+
+      const isLtMode = songDockSubMode === "lt";
+      const slides = isLtMode
+        ? (Array.isArray(openSong.ltSlides) ? openSong.ltSlides : [])
+        : (Array.isArray(openSong.slides) ? openSong.slides : []);
       if (slides.length === 0) {
         const empty = document.createElement("div");
         empty.className = "empty-state";
-        empty.textContent = "No slides in this song";
+        empty.textContent = isLtMode ? "No 2-line LT slides in this song" : "No slides in this song";
         listBody.appendChild(empty);
         return;
       }
       const grid = document.createElement("div");
       grid.className = "preview-grid";
       slides.forEach((sl, idx) => {
-        const live = st.liveSongId === openSong.id && st.liveSlideId === sl.id;
+        const live = isLtMode
+          ? (st.liveLtSongId === openSong.id && st.liveLtSlideId === sl.id)
+          : (st.liveSongId === openSong.id && st.liveSlideId === sl.id);
         const chorus = isChorus(sl.group);
         grid.appendChild(
           createMiniSlideCard({
-            label: (idx + 1) + (sl.group ? ". " + sl.group : ""),
+            label: (isLtMode ? "LT " : "") + (idx + 1) + (sl.group && !(sl.isInheritedTag && chorus) ? ". " + sl.group : ""),
             text: String(sl.text || ""),
             chorus,
             live,
+            isSong: !isLtMode,
+            isLt: isLtMode,
             style: sl,
             st,
-            onClick: () => sendAction({ type: "selectSongSlide", songId: openSong.id, slideId: sl.id }),
+            onClick: () =>
+              sendAction(
+                isLtMode
+                  ? { type: "selectSongLtSlide", songId: openSong.id, slideId: sl.id }
+                  : { type: "selectSongSlide", songId: openSong.id, slideId: sl.id }
+              ),
           })
         );
       });
@@ -1063,26 +1173,63 @@ function createObsServer({ app, getMainWin }) {
     backBtn.style.display = "none";
     listBody.innerHTML = "";
 
+    // Sort dropdown bar matching Songs tab (A → Z | Z → A | Recent)
+    const sortRow = document.createElement("div");
+    sortRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px;";
+    const sortLbl = document.createElement("span");
+    sortLbl.style.cssText = "font-size:10px;font-weight:700;text-transform:uppercase;color:var(--muted);letter-spacing:0.04em;";
+    sortLbl.textContent = "Sort Songs";
+    sortRow.appendChild(sortLbl);
+
+    const sortSel = document.createElement("select");
+    sortSel.title = "Sort songs";
+    sortSel.style.cssText = "padding:4px 6px;border-radius:6px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:11px;font-weight:600;cursor:pointer;outline:none;";
+    [
+      { value: "name-asc", label: "A → Z" },
+      { value: "name-desc", label: "Z → A" },
+      { value: "updated", label: "Recent" },
+    ].forEach((opt) => {
+      const o = document.createElement("option");
+      o.value = opt.value;
+      o.textContent = opt.label;
+      if (songSortBy === opt.value) o.selected = true;
+      sortSel.appendChild(o);
+    });
+    sortSel.onchange = () => {
+      songSortBy = sortSel.value;
+      try { localStorage.setItem("obs_dock_song_sort", songSortBy); } catch {}
+      renderState(latestState);
+    };
+    sortRow.appendChild(sortSel);
+    listBody.appendChild(sortRow);
+
+    const sortFn = (a, b) => {
+      if (songSortBy === "name-desc") return String(b.name || "").localeCompare(String(a.name || ""));
+      if (songSortBy === "updated") return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+      return String(a.name || "").localeCompare(String(b.name || ""));
+    };
+
     const q = songQuery.trim().toLowerCase();
     let ordered = [];
     if (!q) {
-      ordered = [...allSongs];
+      ordered = [...allSongs].sort(sortFn);
     } else {
       const titleHits = [];
       const lyricHits = [];
       for (const s of allSongs) {
         const nameHit = String(s.name || "").toLowerCase().includes(q) || String(s.fileName || "").toLowerCase().includes(q);
+        const fsHit = Array.isArray(s.slides) && s.slides.some((sl) => String(sl.text || "").toLowerCase().includes(q));
+        const ltHit = Array.isArray(s.ltSlides) && s.ltSlides.some((sl) => String(sl.text || "").toLowerCase().includes(q));
         if (nameHit) titleHits.push(s);
-        else if (Array.isArray(s.slides) && s.slides.some((sl) => String(sl.text || "").toLowerCase().includes(q))) {
-          lyricHits.push(s);
-        }
+        else if (fsHit || ltHit) lyricHits.push(s);
       }
-      ordered = [...titleHits, ...lyricHits];
+      ordered = [...titleHits.sort(sortFn), ...lyricHits.sort(sortFn)];
     }
 
-    // Pin currently presenting song at top
-    if (st.liveSongId) {
-      const idx = ordered.findIndex((s) => s.id === st.liveSongId);
+    // Pin currently presenting song (Fullscreen or LT) at top
+    const activePinId = st.liveSongId || st.liveLtSongId;
+    if (activePinId) {
+      const idx = ordered.findIndex((s) => s.id === activePinId);
       if (idx > 0) {
         const [pinned] = ordered.splice(idx, 1);
         ordered.unshift(pinned);
@@ -1098,7 +1245,9 @@ function createObsServer({ app, getMainWin }) {
     }
 
     ordered.forEach((s) => {
-      const pinned = st.liveSongId === s.id;
+      const isFsLive = st.liveSongId === s.id;
+      const isLtLive = st.liveLtSongId === s.id;
+      const pinned = isFsLive || isLtLive;
       const d = document.createElement("div");
       d.className = "item" + (pinned ? " pinned" : "");
       const row = document.createElement("div");
@@ -1111,7 +1260,7 @@ function createObsServer({ app, getMainWin }) {
         const badge = document.createElement("span");
         badge.className = "item-badge";
         badge.style.cssText = "color:var(--accent);border-color:var(--accent-border);background:var(--accent-soft);";
-        badge.textContent = "Pinned";
+        badge.textContent = isFsLive && isLtLive ? "Live FS+LT" : (isLtLive ? "Live LT" : "Pinned");
         row.appendChild(badge);
       }
       d.appendChild(row);
@@ -1122,8 +1271,9 @@ function createObsServer({ app, getMainWin }) {
       if (lyricHit) {
         meta.innerHTML = highlight(lyricHit, songQuery);
       } else {
-        const cnt = (s.slides || []).length;
-        meta.textContent = cnt + " slide" + (cnt === 1 ? "" : "s");
+        const fsCnt = (s.slides || []).length;
+        const ltCnt = (s.ltSlides || []).length;
+        meta.textContent = fsCnt + " slide" + (fsCnt === 1 ? "" : "s") + (ltCnt > 0 ? " · " + ltCnt + " LT" : "");
       }
       d.appendChild(meta);
       d.onclick = () => {
@@ -1326,11 +1476,15 @@ function createObsServer({ app, getMainWin }) {
     };
 
     document.getElementById("prevBtn").onclick = () => {
-      const t = dockMode === "songs" ? "prevSongSlide" : (dockMode === "playlist" ? "prevPlaylistItem" : "prevVerse");
+      const t = dockMode === "songs"
+        ? (songDockSubMode === "lt" ? "prevSongLtSlide" : "prevSongSlide")
+        : (dockMode === "playlist" ? "prevPlaylistItem" : "prevVerse");
       sendAction({ type: t });
     };
     document.getElementById("nextBtn").onclick = () => {
-      const t = dockMode === "songs" ? "nextSongSlide" : (dockMode === "playlist" ? "nextPlaylistItem" : "nextVerse");
+      const t = dockMode === "songs"
+        ? (songDockSubMode === "lt" ? "nextSongLtSlide" : "nextSongSlide")
+        : (dockMode === "playlist" ? "nextPlaylistItem" : "nextVerse");
       sendAction({ type: t });
     };
     document.getElementById("blankBtn").onclick = () => sendAction({ type: "blankPresentation" });
@@ -1419,17 +1573,18 @@ function createObsServer({ app, getMainWin }) {
         }
       }
 
-      if (pathname === "/api/bg" && req.method === "GET") {
-        if (!cachedBgBuf) {
+      if ((pathname === "/api/bg" || pathname === "/api/song-bg" || pathname === "/api/song-lt-bg") && req.method === "GET") {
+        const entry = pathname === "/api/song-bg" ? bgCaches.song : (pathname === "/api/song-lt-bg" ? bgCaches.songLt : bgCaches.bible);
+        if (!entry.buf) {
           res.writeHead(404);
           res.end();
           return;
         }
         res.writeHead(200, {
-          "Content-Type": cachedBgMime,
+          "Content-Type": entry.mime,
           "Cache-Control": "public, max-age=3600",
         });
-        res.end(cachedBgBuf);
+        res.end(entry.buf);
         return;
       }
 
@@ -1545,6 +1700,7 @@ function createObsServer({ app, getMainWin }) {
     enabled: config.enabled,
     port: activePort,
     password: config.password,
+    baseDockUrl: `http://127.0.0.1:${activePort}/obs-dock`,
     dockUrl: `http://127.0.0.1:${activePort}/obs-dock?token=${encodeURIComponent(config.password)}`,
   });
 

@@ -107,6 +107,7 @@ const SlideRenderer = forwardRef(
         canvasHeight={canvasHeight}
         transparent={isLowerThird}
         backgroundColor="#000000"
+        isPresentMode={mode === "present"}
         style={style}
         className={className}
         onScaleChange={onScaleChange}

@@ -29,6 +29,7 @@ import { isMaintenanceAllowed } from "./utils/maintenanceAuth";
 import { getTamilBookName } from "./utils/bibleBooks";
 import { toStreamableMediaUrl } from "./utils/mediaUrl";
 import { resolvePresentationDimensions } from "./utils/presentationDimensions";
+import { resolveSongBgSettings } from "./components/presentation/slideDefaults";
 import { SantaHat, SnowBorder, ChristmasSnowfall } from "./components/ChristmasDecor";
 
 const CLOUDINARY_CLOUD_NAME = "dojyn0gux";
@@ -1037,6 +1038,20 @@ export default function App() {
     settings.presentationDimensions?.preset,
     settings.presentationDimensions?.width,
     settings.presentationDimensions?.height,
+    settings.lowerThirdTemplate,
+    JSON.stringify(settings.lowerThirdTextPos || null),
+    settings.lowerThirdBgType,
+    settings.lowerThirdBgColor,
+    settings.lowerThirdBgOpacity,
+    settings.lowerThirdBgImage,
+    settings.lowerThirdTextColor,
+    settings.lowerThirdLanguage,
+    settings.verseLtBgColor,
+    settings.verseLtBorderColor,
+    settings.verseLtTextColor,
+    settings.verseLtBgOpacity,
+    settings.verseLtSidePad,
+    settings.verseLtBottomPad,
   ].join("|");
   useEffect(() => {
     if (!presentationOpenedRef.current) return;
@@ -1074,6 +1089,11 @@ export default function App() {
 
   // Navigation handlers as callbacks so they can be reused by buttons and IPC
   const handleNext = useCallback(() => {
+    // If a Song is actively presenting, arrow keys keep advancing the Song even if user switched to Bible/Settings
+    if (songsRef.current?.isPresenting?.() && activeTab !== 'prelisted') {
+      songsRef.current.goNext();
+      return;
+    }
     if (activeTab === 'songs' && songsRef.current) {
       songsRef.current.goNext();
       return;
@@ -1130,6 +1150,10 @@ export default function App() {
   ]);
 
   const handlePrev = useCallback(() => {
+    if (songsRef.current?.isPresenting?.() && activeTab !== 'prelisted') {
+      songsRef.current.goPrev();
+      return;
+    }
     if (activeTab === 'songs' && songsRef.current) {
       songsRef.current.goPrev();
       return;
@@ -1572,10 +1596,22 @@ export default function App() {
   const [obsSongsList, setObsSongsList] = useState(() => loadMemory(obsSongsStorageKey, []));
   const [obsLiveSongId, setObsLiveSongId] = useState(null);
   const [obsLiveSlideId, setObsLiveSlideId] = useState(null);
+  const [obsLiveLtSongId, setObsLiveLtSongId] = useState(null);
+  const [obsLiveLtSlideId, setObsLiveLtSlideId] = useState(null);
 
   useEffect(() => {
     const loaded = loadMemory(obsSongsStorageKey, []);
-    setObsSongsList(Array.isArray(loaded) ? loaded : []);
+    if (Array.isArray(loaded) && loaded.length > 0) {
+      setObsSongsList(loaded);
+    } else {
+      const fallback = loadMemory("ss_songs_offline_cache_v1", []);
+      if (Array.isArray(fallback) && fallback.length > 0) setObsSongsList(fallback);
+      window.api?.loadSongsLocal?.().then((diskSongs) => {
+        if (Array.isArray(diskSongs) && diskSongs.length > 0) {
+          setObsSongsList((prev) => (prev.length > 0 ? prev : diskSongs));
+        }
+      }).catch(() => {});
+    }
   }, [obsSongsStorageKey]);
 
   useEffect(() => {
@@ -1584,6 +1620,8 @@ export default function App() {
       if (Array.isArray(d.songs)) setObsSongsList(d.songs);
       if (d.liveSongId !== undefined) setObsLiveSongId(d.liveSongId);
       if (d.liveSlideId !== undefined) setObsLiveSlideId(d.liveSlideId);
+      if (d.liveLtSongId !== undefined) setObsLiveLtSongId(d.liveLtSongId);
+      if (d.liveLtSlideId !== undefined) setObsLiveLtSlideId(d.liveLtSlideId);
     };
     window.addEventListener("ss-songs-updated", onSongsUpdated);
     return () => window.removeEventListener("ss-songs-updated", onSongsUpdated);
@@ -1730,20 +1768,49 @@ export default function App() {
   const obsLeanSongs = useMemo(() => (
     (obsSongsList || []).map((s) => {
       const base = s.style && typeof s.style === "object" ? s.style : {};
+      const ltBase = s.ltStyle && typeof s.ltStyle === "object" ? s.ltStyle : {};
+      const rawLtSlides = Array.isArray(s.ltSlides) && s.ltSlides.length > 0
+        ? s.ltSlides
+        : (() => {
+            const out = [];
+            for (const sl of s.slides || []) {
+              const lines = String(sl.text || "").split("\n").map((l) => l.trim()).filter(Boolean);
+              for (let i = 0; i < lines.length; i += 2) {
+                out.push({ id: `lt_${sl.id}_${i}`, group: sl.group || "", isInheritedTag: i > 0 || Boolean(sl.isInheritedTag), text: lines.slice(i, i + 2).join("\n") });
+              }
+            }
+            return out;
+          })();
       return {
         id: s.id,
         name: s.name || "Untitled Song",
         fileName: s.fileName || "",
+        updatedAt: s.updatedAt || "",
         slides: (s.slides || []).map((sl) => {
           const ov = sl.style && typeof sl.style === "object" ? sl.style : {};
           return {
             id: sl.id,
             group: sl.group || "",
+            isInheritedTag: Boolean(sl.isInheritedTag),
             text: sl.text || "",
             bold: typeof ov.bold === "boolean" ? ov.bold : typeof base.bold === "boolean" ? base.bold : true,
             italic: typeof ov.italic === "boolean" ? ov.italic : Boolean(base.italic),
             textAlign: ov.textAlign || base.textAlign || "center",
             textColor: ov.textColor !== undefined ? ov.textColor : base.textColor || "",
+          };
+        }),
+        ltSlides: rawLtSlides.map((lt) => {
+          const ov = lt.style && typeof lt.style === "object" ? lt.style : {};
+          return {
+            id: lt.id,
+            group: lt.group || "",
+            isInheritedTag: Boolean(lt.isInheritedTag),
+            text: lt.text || "",
+            fontSizeVw: Number.isFinite(Number(lt.fontSizeVw)) && Number(lt.fontSizeVw) > 0 ? Number(lt.fontSizeVw) : (Number(ltBase.fontSizeVw) || 2.1),
+            bold: typeof ov.bold === "boolean" ? ov.bold : typeof ltBase.bold === "boolean" ? ltBase.bold : true,
+            italic: typeof ov.italic === "boolean" ? ov.italic : Boolean(ltBase.italic),
+            textAlign: ov.textAlign || ltBase.textAlign || "center",
+            textColor: ov.textColor || ltBase.textColor || "#ffffff",
           };
         }),
       };
@@ -1752,6 +1819,7 @@ export default function App() {
 
   const obsTheme = useMemo(() => {
     const dims = resolvePresentationDimensions(settings);
+    const songBg = resolveSongBgSettings(settings);
     return {
       width: dims.width,
       height: dims.height,
@@ -1761,6 +1829,18 @@ export default function App() {
       bgFit: settings?.presentationBgFit ?? "fill",
       bgOpacity: settings?.presentationBgOpacity !== undefined ? settings.presentationBgOpacity : 1,
       textColor: settings?.presentationTextColor ?? "#ffffff",
+      songBgType: songBg.presentationBgType ?? "color",
+      songBgColor: songBg.presentationBgColor ?? "#000000",
+      songBgImage: songBg.presentationBgImage ?? "",
+      songBgFit: songBg.presentationBgFit ?? "fill",
+      songBgOpacity: songBg.presentationBgOpacity !== undefined ? songBg.presentationBgOpacity : 1,
+      songTextColor: songBg.presentationTextColor ?? "#ffffff",
+      songLtBgType: settings?.songLtBgType ?? "transparent",
+      songLtBgColor: settings?.songLtBgColor ?? "#000000",
+      songLtBgImage: settings?.songLtBgImage ?? "",
+      songLtBgOpacity: settings?.songLtBgOpacity !== undefined ? settings.songLtBgOpacity : 0.72,
+      songLtHeight: settings?.songLtHeight ?? 11,
+      songLtBottomPad: settings?.songLtBottomPad ?? 8,
       refUnderlineColor: settings?.refUnderlineColor ?? "#b4b4b4",
       refUnderlineOpacity: settings?.refUnderlineOpacity ?? 0.92,
       primaryTranslation: settings?.primaryTranslation ?? "Tamil",
@@ -1775,6 +1855,17 @@ export default function App() {
     settings?.presentationBgFit,
     settings?.presentationBgOpacity,
     settings?.presentationTextColor,
+    settings?.songBgType,
+    settings?.songBgColor,
+    settings?.songBgImage,
+    settings?.songBgFit,
+    settings?.songBgOpacity,
+    settings?.songLtBgType,
+    settings?.songLtBgColor,
+    settings?.songLtBgImage,
+    settings?.songLtBgOpacity,
+    settings?.songLtHeight,
+    settings?.songLtBottomPad,
     settings?.refUnderlineColor,
     settings?.refUnderlineOpacity,
     settings?.primaryTranslation,
@@ -1797,6 +1888,8 @@ export default function App() {
       songs: obsLeanSongs,
       liveSongId: obsLiveSongId,
       liveSlideId: obsLiveSlideId,
+      liveLtSongId: obsLiveLtSongId,
+      liveLtSlideId: obsLiveLtSlideId,
       theme: obsTheme,
     });
   }, [
@@ -1813,6 +1906,8 @@ export default function App() {
     obsLeanSongs,
     obsLiveSongId,
     obsLiveSlideId,
+    obsLiveLtSongId,
+    obsLiveLtSlideId,
     obsTheme,
   ]);
 
@@ -1842,10 +1937,9 @@ export default function App() {
           ? Number(baseStyle.fontSizeVw)
           : autoVw;
 
-    const savedTr = loadMemory("songs_transition_v1", { type: "fade", duration: 300 }) || {};
-    const trType = savedTr.type || "fade";
-    const trDur = Number.isFinite(Number(savedTr.duration)) ? Number(savedTr.duration) : 300;
-    const useTr = trType !== "none" && trDur > 0;
+    const trType = settings?.transitionType || "fade";
+    const trDur = Number.isFinite(Number(settings?.transitionDuration)) ? Number(settings.transitionDuration) : 300;
+    const useTr = settings?.enableTransition !== false && trType !== "none" && trDur > 0;
 
     const html = text
       .replace(/&/g, "&amp;")
@@ -1853,6 +1947,7 @@ export default function App() {
       .replace(/>/g, "&gt;")
       .replace(/\n/g, "<br/>");
 
+    const songBgSettings = resolveSongBgSettings(settings);
     sendToPresentation({
       viewMode: "prelist",
       type: "custom",
@@ -1869,9 +1964,10 @@ export default function App() {
         textAlign: ov.textAlign || baseStyle.textAlign || "center",
         lineHeight: ov.lineHeight || baseStyle.lineHeight || 1.3,
         textColor: ov.textColor !== undefined ? ov.textColor : baseStyle.textColor || null,
+        textBox: { vAlign: ov.vAlign || baseStyle.vAlign || "center" },
       },
       settings: {
-        ...settings,
+        ...songBgSettings,
         presentationLayout: "fullscreen",
         enableTransition: useTr,
         transitionType: trType,
@@ -1886,6 +1982,45 @@ export default function App() {
         })
       );
     } catch {}
+  }, [settings, sendToPresentation]);
+
+  const presentObsSongLtSlide = useCallback((song, ltSlide) => {
+    if (!song || !ltSlide) return;
+    const text = String(ltSlide.text || "");
+    const html = text
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/\n/g, "<br/>");
+    const fontVw = Number.isFinite(Number(ltSlide.fontSizeVw)) && Number(ltSlide.fontSizeVw) > 0 ? Number(ltSlide.fontSizeVw) : 2.1;
+    sendToPresentation({
+      isSongSlide: true,
+      isSongLowerThird: true,
+      viewMode: "prelist",
+      type: "custom",
+      presentationLayout: "lowerThird",
+      lowerThirdTemplate: "song",
+      customHtml: html,
+      customFontSize: `${fontVw}vw`,
+      slideStyle: {
+        fontFamily: '"NotoSansTamilBlack", "NotoSansTamilBold", "TamilBibleFont", Arial, sans-serif',
+        bold: ltSlide.bold !== false,
+        italic: Boolean(ltSlide.italic),
+        textAlign: ltSlide.textAlign || "center",
+        textColor: ltSlide.textColor || "#ffffff",
+      },
+      settings: {
+        ...settings,
+        presentationLayout: "lowerThird",
+        lowerThirdTemplate: "song",
+        showLowerThirdWindow: true,
+        enableTransition: settings?.enableTransition !== false,
+        transitionType: settings?.transitionType || "fade",
+        transitionDuration: Number(settings?.transitionDuration) || 300,
+      },
+    });
+    setObsLiveLtSongId(song.id);
+    setObsLiveLtSlideId(ltSlide.id);
   }, [settings, sendToPresentation]);
 
   const presentObsPlaylistItem = useCallback((item) => {
@@ -2003,6 +2138,18 @@ export default function App() {
         const idx = items.findIndex((it) => it.id === prelistActiveId);
         let nextIdx = idx === -1 ? 0 : (action.type === "nextPlaylistItem" ? Math.min(items.length - 1, idx + 1) : Math.max(0, idx - 1));
         presentObsPlaylistItem(items[nextIdx]);
+      } else if (action.type === "selectSongLtSlide" && action.songId && action.slideId) {
+        const song = (obsLeanSongs || []).find((s) => s.id === action.songId);
+        const lt = song?.ltSlides?.find((x) => x.id === action.slideId);
+        if (song && lt) presentObsSongLtSlide(song, lt);
+      } else if (action.type === "prevSongLtSlide" || action.type === "nextSongLtSlide") {
+        const song = (obsLeanSongs || []).find((s) => s.id === obsLiveLtSongId) || obsLeanSongs?.[0];
+        if (!song?.ltSlides?.length) return;
+        const idx = song.ltSlides.findIndex((x) => x.id === obsLiveLtSlideId);
+        const nextIdx = action.type === "nextSongLtSlide"
+          ? (idx === -1 ? 0 : Math.min(song.ltSlides.length - 1, idx + 1))
+          : (idx <= 0 ? 0 : idx - 1);
+        presentObsSongLtSlide(song, song.ltSlides[nextIdx]);
       } else if (action.type === "selectSongSlide" && action.songId && action.slideId) {
         const song = (obsSongsList || []).find((s) => s.id === action.songId);
         const slide = song?.slides?.find((sl) => sl.id === action.slideId);
@@ -2026,10 +2173,14 @@ export default function App() {
       } else if (action.type === "blankPresentation") {
         setObsLiveSongId(null);
         setObsLiveSlideId(null);
+        setObsLiveLtSongId(null);
+        setObsLiveLtSlideId(null);
         handleBlankPresentation();
       } else if (action.type === "closePresentation") {
         setObsLiveSongId(null);
         setObsLiveSlideId(null);
+        setObsLiveLtSongId(null);
+        setObsLiveLtSlideId(null);
         handleClosePresentation();
       }
     });
@@ -2055,9 +2206,13 @@ export default function App() {
     prelistActiveId,
     presentObsPlaylistItem,
     obsSongsList,
+    obsLeanSongs,
     obsLiveSongId,
     obsLiveSlideId,
+    obsLiveLtSongId,
+    obsLiveLtSlideId,
     presentObsSongSlide,
+    presentObsSongLtSlide,
   ]);
 
   return (
@@ -2068,6 +2223,7 @@ export default function App() {
         minHeight: "600px",
         display: "flex",
         flexDirection: "column",
+        overflow: "hidden",
         fontFamily: "arial rounded mt",
       }}
     >
@@ -2456,7 +2612,8 @@ export default function App() {
         />
       </div>
 
-      {activeTab === "prelisted" && (
+      {/* Keep Prelist mounted across tab switches so videos keep playing & zoom/state persists */}
+      <div style={{ display: activeTab === "prelisted" ? "block" : "none", flex: 1, minHeight: 0 }}>
         <Prelist
           ref={prelistRef}
           theme={theme}
@@ -2501,11 +2658,13 @@ export default function App() {
           verseIssues={verseIssueMap}
           onReportVerse={handleReportVerse}
         />
-      )}
+      </div>
 
-      {activeTab === "songs" && (
+      {/* Keep Songs mounted across tab switches so zoom, live song pin & background arrow keys persist */}
+      <div style={{ display: activeTab === "songs" ? "block" : "none", flex: 1, minHeight: 0 }}>
         <Songs
           ref={songsRef}
+          isActiveTab={activeTab === "songs"}
           theme={theme}
           settings={settings}
           user={user}
@@ -2513,7 +2672,7 @@ export default function App() {
           openBlankPresentation={handleBlankPresentation}
           closePresentation={handleClosePresentation}
         />
-      )}
+      </div>
 
       {activeTab === "maintenance" && isMaintenanceAllowed(user) && (
         <BibleMaintenance theme={theme} user={user} />

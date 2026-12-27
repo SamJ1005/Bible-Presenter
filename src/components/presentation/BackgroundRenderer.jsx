@@ -12,6 +12,11 @@ const BackgroundRenderer = ({ data = {}, layout = "fullscreen" }) => {
   const bgColor = data.presentationBgColor ?? settings.presentationBgColor ?? settings.presentationSolidColor ?? "#000000";
 
   if (layout === "lowerThird") {
+    const ltTemplate = data.lowerThirdTemplate || settings.lowerThirdTemplate || (data.type === "custom" ? "song" : "full");
+    // Templates "song" (2-line streaming bar) and "verse" (framed card) draw their own floating BG
+    if (ltTemplate === "song" || ltTemplate === "verse") {
+      return null;
+    }
     const ltBgType =
       data.lowerThirdBgType ??
       settings.lowerThirdBgType ??
