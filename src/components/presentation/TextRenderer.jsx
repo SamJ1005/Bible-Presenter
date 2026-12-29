@@ -62,6 +62,7 @@ const TextRenderer = ({
   const internalEngRef = useRef(null);
 
   const [overflowState, setOverflowState] = useState({ verse: false, ref: false });
+  const [layoutVersion, setLayoutVersion] = useState(0);
   const isEditMode = mode === "edit";
 
   const settings = data.settings || data;
@@ -71,6 +72,60 @@ const TextRenderer = ({
   const vhUnit = canvasHeight / 100;
 
   const isCustomSlide = data.type === "custom";
+
+  // Re-run text fitting whenever the slide transitions from hidden (display: none) to visible
+  // (e.g. switching from Bible tab -> persistently-mounted Playlist tab) or changes container size.
+  React.useEffect(() => {
+    const el = verseAreaRef.current;
+    if (!el) return;
+    let lastW = 0;
+    let lastH = 0;
+    let wasIntersecting = false;
+    const bumpIfReady = (w, h, force = false) => {
+      const rw = Math.round(w);
+      const rh = Math.round(h);
+      if (rw > 20 && rh > 20 && (force || rw !== lastW || rh !== lastH)) {
+        lastW = rw;
+        lastH = rh;
+        setLayoutVersion((v) => v + 1);
+      }
+    };
+
+    const ro =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver((entries) => {
+            const rect = entries[0]?.contentRect;
+            if (rect) bumpIfReady(rect.width, rect.height);
+          })
+        : null;
+    ro?.observe(el);
+
+    // IntersectionObserver fires reliably when ANY ancestor toggles display: none -> block/flex!
+    const io =
+      typeof IntersectionObserver !== "undefined"
+        ? new IntersectionObserver((entries) => {
+            const isVis = entries.some((e) => e.isIntersecting);
+            if (isVis && !wasIntersecting) {
+              wasIntersecting = true;
+              bumpIfReady(el.clientWidth, el.clientHeight, true);
+            } else if (!isVis) {
+              wasIntersecting = false;
+            }
+          })
+        : null;
+    io?.observe(el);
+
+    // Immediate post-mount check in case element became visible between render and effect
+    const rafId = requestAnimationFrame(() => {
+      bumpIfReady(el.clientWidth, el.clientHeight);
+    });
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      io?.disconnect();
+    };
+  }, [isCustomSlide, data.tamilText, data.englishText, data.index]);
   const indexStr = data.index || "";
   const isSingle = isSingleVerseRef(indexStr);
   const verseCount = getVerseCountFromIndex(indexStr, data.tamilText);
@@ -226,6 +281,7 @@ const TextRenderer = ({
     canvasWidth,
     canvasHeight,
     fontsReadyVersion,
+    layoutVersion,
     slideStyle.fitMode,
     slideStyle.tamilFontSize,
     slideStyle.englishFontSize,

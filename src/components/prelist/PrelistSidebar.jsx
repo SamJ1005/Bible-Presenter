@@ -777,9 +777,9 @@ const CheckIcon = ({ size = 14 }) => (
         style={{
           background: theme === "dark" ? "#161616" : "#f7f7f76b",
           border: theme === "dark" ? "1px solid #333" : "1px solid #ddd",
-          flex: 1, // Ensure it takes space
-          overflowY: 'auto', // It handles the scroll
-          overflowX: 'hidden',
+          flex: 1,
+          minHeight: 0,
+          overflow: 'hidden',
           position: 'relative',
           padding: 0
         }}
@@ -907,9 +907,10 @@ const CheckIcon = ({ size = 14 }) => (
            ref={scrollContainerRef}
            style={{
              flex: 1,
+             minHeight: 0,
              overflowY: 'auto',
              overflowX: 'hidden',
-             position: 'relative', // Needed for Reorder context?
+             position: 'relative',
            }}
         >
           {prelistedItems.length === 0 ? (

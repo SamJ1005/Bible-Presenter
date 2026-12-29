@@ -672,13 +672,16 @@ const PrelistVerseCard = ({
               display: "flex",
               justifyContent: "space-between",
               alignItems: "center",
+              flexWrap: "wrap",
+              gap: "6px",
               padding: "8px 12px",
               borderBottom: `1px solid ${theme === "dark" ? "#2a2a2a" : "#eee"}`,
               background: theme === "dark" ? "#141414" : "#f4f4f4",
               borderRadius: "10px 10px 0 0",
+              minWidth: 0,
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0, flexWrap: "wrap" }}>
               <div
                 style={{
                   fontSize: "13px",

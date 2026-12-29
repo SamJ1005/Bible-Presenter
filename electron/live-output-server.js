@@ -17,7 +17,46 @@ const MIME_MAP = {
   ".gif": "image/gif",
   ".svg": "image/svg+xml",
   ".css": "text/css; charset=utf-8",
+  ".mp4": "video/mp4",
+  ".m4v": "video/mp4",
+  ".mkv": "video/x-matroska",
+  ".webm": "video/webm",
+  ".mov": "video/quicktime",
+  ".avi": "video/x-msvideo",
+  ".flv": "video/x-flv",
+  ".wmv": "video/x-ms-wmv",
+  ".3gp": "video/3gpp",
+  ".ts": "video/mp2t",
 };
+
+const VIDEO_EXT_RE = /\.(mp4|m4v|mkv|webm|mov|avi|flv|wmv|3gp|ts)$/i;
+
+function resolveLocalMediaPath(raw) {
+  if (!raw || typeof raw !== "string") return "";
+  let p = raw.trim();
+  if (/^https?:\/\//i.test(p) || /^data:/i.test(p)) return "";
+  try {
+    if (/^local-file:\/\//i.test(p)) {
+      const u = new URL(p);
+      const host = u.hostname || "";
+      let pathname = decodeURIComponent(u.pathname || "");
+      if (host && /^[a-zA-Z]$/.test(host)) {
+        p = host.toUpperCase() + ":" + pathname;
+      } else {
+        pathname = pathname.replace(/^\/([a-zA-Z]:)/, "$1");
+        pathname = pathname.replace(/^\/([a-zA-Z])\//, "$1:/");
+        p = pathname;
+      }
+    } else if (/^file:\/\//i.test(p)) {
+      p = decodeURIComponent(p.replace(/^file:\/\/\/?/i, ""));
+      p = p.replace(/^([a-zA-Z])\//, "$1:/");
+    }
+  } catch {
+    p = decodeURIComponent(p.replace(/^(local-file|file):\/\/\/?/i, ""));
+  }
+  if (/^[a-zA-Z]\//.test(p)) p = p[0].toUpperCase() + ":/" + p.slice(2);
+  return path.normalize(p);
+}
 
 function getLanIpv4Addresses() {
   const result = [];
@@ -56,6 +95,37 @@ function getOutputViewerHtml() {
     font-weight: normal;
     font-style: normal;
     font-display: block;
+  }
+  @font-face {
+    font-family: "NotoSansTamilRegular";
+    src: url("/fonts/static/NotoSansTamil-Regular.ttf") format("truetype");
+    font-weight: normal;
+    font-style: normal;
+    font-display: block;
+  }
+  @font-face {
+    font-family: "NotoSansTamilBold";
+    src: url("/fonts/static/NotoSansTamil-Bold.ttf") format("truetype");
+    font-weight: normal;
+    font-style: normal;
+    font-display: block;
+  }
+  @font-face {
+    font-family: "NotoSansTamilBlack";
+    src: url("/fonts/static/NotoSansTamil-Black.ttf") format("truetype");
+    font-weight: normal;
+    font-style: normal;
+    font-display: block;
+  }
+  .word-shrink {
+    display: inline;
+    max-width: 100%;
+    overflow: visible;
+    white-space: nowrap;
+  }
+  #canvas b, #canvas strong {
+    font-weight: 900 !important;
+    -webkit-text-stroke: 0.032em currentColor;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
@@ -159,6 +229,47 @@ function getOutputViewerHtml() {
     display: none;
     background: #000;
   }
+  #mediaVideo {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    z-index: 5;
+    display: none;
+    background: #000;
+  }
+  #videoMsg {
+    position: absolute;
+    inset: 0;
+    z-index: 7;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 6%;
+    background: rgba(0, 0, 0, 0.84);
+    color: #f3f4f6;
+    font: 600 22px/1.45 system-ui, Arial, sans-serif;
+  }
+  #audioBtn {
+    position: fixed;
+    bottom: 14px;
+    right: 126px;
+    z-index: 50;
+    font: 600 12px/1 system-ui, sans-serif;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(255,255,255,0.28);
+    background: rgba(0,0,0,0.62);
+    color: #fff;
+    cursor: pointer;
+    opacity: 0.78;
+    display: none;
+    transition: opacity 0.2s, background 0.2s;
+  }
+  #audioBtn:hover { opacity: 1; background: rgba(0,255,153,0.2); border-color: #00ff99; }
+  :fullscreen #audioBtn { opacity: 0; pointer-events: none; }
   #watermark {
     position: absolute;
     z-index: 6;
@@ -215,12 +326,15 @@ function getOutputViewerHtml() {
 </head>
 <body>
 <div id="badge">● Connecting…</div>
+<button id="audioBtn" type="button" title="Toggle Audio (browser starts muted for autoplay)">🔇 Unmute</button>
 <button id="fsBtn" type="button" title="Toggle Fullscreen (or press F / double-click)">⛶ Fullscreen</button>
 <div id="viewport">
   <div id="scaleBox">
     <div id="canvas">
       <div id="bgLayer"></div>
       <img id="mediaImg" alt="" />
+      <video id="mediaVideo" playsinline muted preload="auto"></video>
+      <div id="videoMsg"></div>
       <div id="customArea"></div>
       <div id="content">
         <div id="refArea"><div id="refText"></div></div>
@@ -241,6 +355,80 @@ function getOutputViewerHtml() {
     multi: { tamil: 4.2, eng: 3.5, min: 2.0 },
   };
   let lastPayload = null;
+  let activeVideoSrc = "";
+  let userUnmuted = false;
+
+  const mediaVideo = document.getElementById("mediaVideo");
+  const videoMsg = document.getElementById("videoMsg");
+  const audioBtn = document.getElementById("audioBtn");
+
+  function stopLiveVideo() {
+    if (activeVideoSrc) {
+      activeVideoSrc = "";
+      try { mediaVideo.pause(); } catch {}
+      mediaVideo.removeAttribute("src");
+      try { mediaVideo.load(); } catch {}
+    }
+    mediaVideo.style.display = "none";
+    videoMsg.style.display = "none";
+    audioBtn.style.display = "none";
+  }
+
+  function applyVideoCommand(cmd) {
+    if (!cmd || !activeVideoSrc) return;
+    if (cmd.isLooping !== undefined) mediaVideo.loop = Boolean(cmd.isLooping);
+    if (cmd.volume !== undefined && isFinite(Number(cmd.volume))) {
+      mediaVideo.volume = Math.max(0, Math.min(1, Number(cmd.volume)));
+    }
+    if (cmd.isMuted === true) {
+      mediaVideo.muted = true;
+      audioBtn.textContent = "🔇 Unmute";
+    } else if (cmd.isMuted === false && userUnmuted) {
+      mediaVideo.muted = false;
+      audioBtn.textContent = "🔊 Mute";
+    }
+    if (cmd.action === "seek" && cmd.currentTime !== undefined && isFinite(Number(cmd.currentTime))) {
+      try { mediaVideo.currentTime = Number(cmd.currentTime); } catch {}
+    } else if (cmd.currentTime !== undefined && isFinite(Number(cmd.currentTime))) {
+      const drift = Math.abs((mediaVideo.currentTime || 0) - Number(cmd.currentTime));
+      if (drift > 1.2) {
+        try { mediaVideo.currentTime = Number(cmd.currentTime); } catch {}
+      }
+    }
+    if (cmd.action === "play" || cmd.isPlaying === true) {
+      mediaVideo.play().catch(() => {
+        mediaVideo.muted = true;
+        audioBtn.textContent = "🔇 Unmute";
+        mediaVideo.play().catch(() => {});
+      });
+    } else if (cmd.action === "pause" || cmd.isPlaying === false) {
+      try { mediaVideo.pause(); } catch {}
+    }
+  }
+
+  mediaVideo.addEventListener("error", () => {
+    if (!activeVideoSrc) return;
+    const extLabel = lastPayload && lastPayload.name ? " (" + lastPayload.name + ")" : "";
+    videoMsg.textContent = "This browser cannot decode this video format" + extLabel + ". Use MP4 (H.264/AAC) for reliable playback across all phones & browsers.";
+    videoMsg.style.display = "flex";
+  });
+
+  mediaVideo.addEventListener("loadeddata", () => {
+    videoMsg.style.display = "none";
+  });
+
+  audioBtn.addEventListener("click", () => {
+    if (mediaVideo.muted) {
+      userUnmuted = true;
+      mediaVideo.muted = false;
+      audioBtn.textContent = "🔊 Mute";
+      mediaVideo.play().catch(() => {});
+    } else {
+      userUnmuted = false;
+      mediaVideo.muted = true;
+      audioBtn.textContent = "🔇 Unmute";
+    }
+  });
 
   function resolveDims(p) {
     const d = (p && (p.presentationDimensions || (p.settings && p.settings.presentationDimensions))) || {};
@@ -264,12 +452,72 @@ function getOutputViewerHtml() {
 
   function safeImgUrl(img) {
     if (!img || typeof img !== "string") return "";
-    if (/^(https?:|data:|\\/bg-cache\\/)/i.test(img)) return img;
+    if (/^(https?:|data:|\\/bg-cache\\/|\\/local-image\\?)/i.test(img)) return img;
+    if (/^(local-file|file):\\/\\//i.test(img)) {
+      return "/local-image?path=" + encodeURIComponent(img);
+    }
     let norm = img.replace(/\\\\/g, "/").replace(/^\\//, "");
     if (norm.startsWith("public/")) norm = norm.slice(7);
     if (norm.startsWith("dist/")) norm = norm.slice(5);
     if (norm.startsWith("templates/") || norm.startsWith("wallpapers/")) return "/" + norm;
     return "";
+  }
+
+  function hexToRgba(hex, alpha) {
+    const clean = String(hex || "#b4b4b4").replace("#", "");
+    const a = isFinite(Number(alpha)) ? Math.max(0, Math.min(1, Number(alpha))) : 0.92;
+    if (/^[0-9a-fA-F]{6}$/.test(clean)) {
+      return "rgba(" + parseInt(clean.slice(0,2),16) + "," + parseInt(clean.slice(2,4),16) + "," + parseInt(clean.slice(4,6),16) + "," + a + ")";
+    }
+    return "rgba(180,180,180," + a + ")";
+  }
+
+  function wrapWordsHtml(text) {
+    if (!text) return "";
+    return String(text).split(/(<[^>]+>)/g).map((tok) => {
+      if (tok.startsWith("<") && tok.endsWith(">")) return tok;
+      return tok.replace(/\\s+([.,:;!?])/g, "$1").split(/(\\n)/).map((seg) => {
+        if (seg === "\\n") return "<br>";
+        return seg.split(/(\\s+)/).map((part) => {
+          if (!part || /^\\s+$/.test(part)) return part;
+          return '<span class="word-shrink">' + part.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;") + "</span>";
+        }).join("");
+      }).join("");
+    }).join("");
+  }
+
+  function fixWordOverflow(el, containerW) {
+    if (!el || !containerW || containerW <= 10) return;
+    const words = el.querySelectorAll(".word-shrink");
+    words.forEach((span) => {
+      span.style.fontSize = "";
+      span.style.display = "inline";
+      if (span.offsetWidth > containerW + 1) {
+        span.style.display = "inline-block";
+        let fs = parseFloat(getComputedStyle(span).fontSize);
+        let safety = 0;
+        while (span.scrollWidth > containerW + 1 && fs > 8 && safety < 200) {
+          fs -= 0.5;
+          span.style.fontSize = fs + "px";
+          safety++;
+        }
+      }
+    });
+  }
+
+  function getVerseCount(indexStr, tamilHtml) {
+    const lines = String(tamilHtml || "").split(/<br\\s*\\/?>/i).filter((l) => l.trim()).length;
+    if (lines > 1) return lines;
+    const str = String(indexStr || "");
+    const rm = str.match(/:(\\d+)-(\\d+)/);
+    if (rm) return parseInt(rm[2], 10) - parseInt(rm[1], 10) + 1;
+    const cm = str.match(/(\\d+):(\\d+(?:\\s*,\\s*\\d+)+)/);
+    if (cm) return cm[2].split(",").length;
+    return 1;
+  }
+
+  function hasBox(b) {
+    return Boolean(b && (b.x !== null && b.x !== undefined || b.y !== null && b.y !== undefined || b.width !== null && b.width !== undefined || b.height !== null && b.height !== undefined));
   }
 
   function render(p) {
@@ -312,6 +560,7 @@ function getOutputViewerHtml() {
     }
 
     if (!p || p.isBlank || p.closed) {
+      stopLiveVideo();
       mediaImg.style.display = "none";
       document.getElementById("customArea").style.display = "none";
       content.style.display = "none";
@@ -320,38 +569,111 @@ function getOutputViewerHtml() {
     }
 
     if (p.type === "file") {
-      const fUrl = safeImgUrl(p.url || (p.fileData && p.fileData.url));
+      document.getElementById("customArea").style.display = "none";
+      content.style.display = "none";
+      wm.textContent = "";
+
+      const ft = String(p.fileType || (p.fileData && p.fileData.fileType) || "").toLowerCase();
+      const fn = String(p.name || (p.fileData && p.fileData.name) || "");
+      const isVid = Boolean(p.isVideo) || ft.startsWith("video") || /\\.(mp4|m4v|mkv|webm|mov|avi|flv|wmv|3gp|ts)$/i.test(fn);
+
+      if (isVid) {
+        mediaImg.style.display = "none";
+        const vUrl = p.videoStreamUrl || safeImgUrl(p.url || (p.fileData && p.fileData.url) || "");
+        if (!vUrl) {
+          stopLiveVideo();
+          videoMsg.textContent = "Video stream unavailable on this host.";
+          videoMsg.style.display = "flex";
+          return;
+        }
+        mediaVideo.style.display = "block";
+        audioBtn.style.display = "inline-block";
+        mediaVideo.loop = p.isLooping === true;
+        if (p.volume !== undefined && isFinite(Number(p.volume))) {
+          mediaVideo.volume = Math.max(0, Math.min(1, Number(p.volume)));
+        }
+        mediaVideo.muted = !userUnmuted || Boolean(p.isMuted);
+        audioBtn.textContent = mediaVideo.muted ? "🔇 Unmute" : "🔊 Mute";
+
+        if (activeVideoSrc !== vUrl) {
+          activeVideoSrc = vUrl;
+          videoMsg.style.display = "none";
+          mediaVideo.src = vUrl;
+          mediaVideo.load();
+          const startPos = Number(p.currentTime || 0);
+          const onMeta = () => {
+            if (startPos > 0.2 && isFinite(startPos)) {
+              try { mediaVideo.currentTime = startPos; } catch {}
+            }
+            if (p.isPlaying !== false) {
+              mediaVideo.play().catch(() => {
+                mediaVideo.muted = true;
+                audioBtn.textContent = "🔇 Unmute";
+                mediaVideo.play().catch(() => {});
+              });
+            }
+          };
+          mediaVideo.onloadedmetadata = onMeta;
+        } else {
+          applyVideoCommand({
+            currentTime: p.currentTime,
+            isPlaying: p.isPlaying,
+            isMuted: p.isMuted,
+            volume: p.volume,
+            isLooping: p.isLooping,
+          });
+        }
+        return;
+      }
+
+      stopLiveVideo();
+      const fUrl = safeImgUrl(p.url || (p.fileData && p.fileData.url) || p.localPreview || (p.fileData && p.fileData.localPreview));
       if (fUrl) {
         mediaImg.src = fUrl;
         mediaImg.style.display = "block";
       } else {
         mediaImg.style.display = "none";
       }
-      document.getElementById("customArea").style.display = "none";
-      content.style.display = "none";
-      wm.textContent = "";
       return;
     }
+
+    stopLiveVideo();
 
     const customArea = document.getElementById("customArea");
     if (p.type === "custom") {
       const st = p.slideStyle || {};
-      const m = String(p.customFontSize || "5.5vw").match(/^([\\d.]+)vw$/i);
-      const fs = m ? (parseFloat(m[1]) * vw) + "px" : (p.customFontSize || (5.5 * vw) + "px");
+      const pad = st.padding || {};
+      const m = String(p.customFontSize || "7vw").match(/^([\\d.]+)vw$/i);
+      const fs = m ? (parseFloat(m[1]) * vw) + "px" : (p.customFontSize || (7 * vw) + "px");
+      const rawFam = st.fontFamily || '"TamilBibleFont", Arial, sans-serif';
+      const isTamilDef = /TamilBibleFont|NotoSansTamil/i.test(rawFam);
+      let cFam = rawFam;
+      let cWt = st.bold === false ? "400" : "700";
+      if (isTamilDef) {
+        if (st.bold === false) { cFam = '"NotoSansTamilRegular", "TamilBibleFont", Arial, sans-serif'; cWt = "400"; }
+        else if (st.bold === true) { cFam = '"NotoSansTamilBlack", "NotoSansTamilBold", "TamilBibleFont", Arial, sans-serif'; cWt = "700"; }
+      }
+      const pTop = pad.top !== null && pad.top !== undefined ? Number(pad.top) : 3;
+      const pRight = pad.right !== null && pad.right !== undefined ? Number(pad.right) : 4;
+      const pBottom = pad.bottom !== null && pad.bottom !== undefined ? Number(pad.bottom) : 3;
+      const pLeft = pad.left !== null && pad.left !== undefined ? Number(pad.left) : 4;
       mediaImg.style.display = "none";
       content.style.display = "none";
       customArea.style.display = "flex";
       customArea.style.color = st.textColor || p.presentationTextColor || s.presentationTextColor || "#fff";
-      customArea.style.fontFamily = st.fontFamily || '"TamilBibleFont", Arial, sans-serif';
+      customArea.style.fontFamily = cFam;
       customArea.style.fontSize = fs;
-      customArea.style.fontWeight = st.bold === false ? "400" : "700";
+      customArea.style.fontWeight = cWt;
       customArea.style.fontStyle = st.italic ? "italic" : "normal";
       customArea.style.textDecoration = st.underline ? "underline" : "none";
       customArea.style.textAlign = st.textAlign || "center";
       customArea.style.textAlignLast = st.textAlign === "justify" ? "center" : "auto";
       const va = (st.textBox && st.textBox.vAlign) || "center";
       customArea.style.alignItems = va === "top" ? "flex-start" : (va === "bottom" ? "flex-end" : "center");
-      customArea.style.lineHeight = String(st.lineHeight || 1.32);
+      const ha = st.textAlign || "center";
+      customArea.style.justifyContent = ha === "left" ? "flex-start" : (ha === "right" ? "flex-end" : "center");
+      customArea.style.padding = (Math.max(3, pTop) * vh) + "px " + (Math.max(4, pRight) * vw) + "px " + (Math.max(3, pBottom) * vh) + "px " + (Math.max(4, pLeft) * vw) + "px";
+      customArea.style.lineHeight = String(st.lineHeight || 1.3);
       customArea.style.letterSpacing = st.letterSpacing ? (st.letterSpacing + "px") : "normal";
       customArea.innerHTML = p.customHtml || "";
       const trType = p.transitionType || s.transitionType || "none";
@@ -386,55 +708,175 @@ function getOutputViewerHtml() {
     mediaImg.style.display = "none";
     content.style.display = "flex";
 
-    const textColor = (p.slideStyle && p.slideStyle.textColor) || p.presentationTextColor || s.presentationTextColor || "#fff";
+    const st = p.slideStyle || {};
+    const ov = p.layoutOverrides || {};
+    const pad = st.padding || {};
+    const refBox = st.referenceBox || {};
+    const textBox = st.textBox || {};
+    const align = st.textAlign || "center";
+    const refAlign = refBox.hAlign || align;
+    const textColor = st.textColor || p.presentationTextColor || s.presentationTextColor || "#fff";
+    const fontFamily = st.fontFamily || '"TamilBibleFont", Arial, sans-serif';
+    const engFontFamily = st.englishFontFamily || "Arial, sans-serif";
+    const letterSp = st.letterSpacing ? (st.letterSpacing + "px") : "normal";
+
     refText.style.color = textColor;
-    tamil.style.color = textColor;
-    eng.style.color = textColor;
-    refText.style.textDecorationColor = p.refUnderlineColor || s.refUnderlineColor || "#b4b4b4";
+    refText.style.fontFamily = fontFamily;
+    refText.style.fontWeight = st.bold === false ? "400" : "bold";
+    refText.style.fontStyle = st.italic ? "italic" : "normal";
+    refText.style.letterSpacing = letterSp;
+    refText.style.lineHeight = "1.2";
+    refText.style.textAlign = refAlign;
+    refText.style.textDecorationColor = hexToRgba(p.refUnderlineColor || s.refUnderlineColor || "#b4b4b4", p.refUnderlineOpacity !== undefined ? p.refUnderlineOpacity : (s.refUnderlineOpacity !== undefined ? s.refUnderlineOpacity : 0.92));
+    refText.style.textUnderlineOffset = Math.max(4, Math.round(0.46 * vh)) + "px";
 
     const idx = p.index || "";
-    refText.textContent = idx;
-    refArea.style.display = idx ? "flex" : "none";
-    refArea.style.paddingTop = (2.2 * vh) + "px";
-    refArea.style.paddingBottom = (0.8 * vh) + "px";
-    refText.style.fontSize = (5.0 * vw) + "px";
-    let rv = 5.0;
-    let rs = 0;
-    while (refText.scrollWidth > w * 0.84 && rv > 2.0 && rs < 80) {
-      rv -= 0.1;
-      refText.style.fontSize = (rv * vw) + "px";
-      rs++;
+    const verseCount = getVerseCount(idx, p.tamilText);
+    const isSingle = !idx.includes(",") && !idx.includes("-");
+    const tOn = p.tamilEnabled !== false && Boolean(p.tamilText);
+    const eOn = p.englishEnabled !== false && (p.viewMode === "prelist" ? true : verseCount <= 2) && Boolean(p.englishText);
+    const engFirst = (p.primaryTranslation || s.primaryTranslation) === "English";
+    const rawTamPlain = String(p.tamilText || "").replace(/<[^>]*>/g, "");
+    const rawEngPlain = String(p.englishText || "").replace(/<[^>]*>/g, "");
+    const plainLen = (tOn ? rawTamPlain.length : 0) * 1.2 + (eOn ? rawEngPlain.length : 0);
+    const vType = plainLen < 80 ? "small" : (plainLen > 250 ? "large" : "medium");
+    const isSmallMedium = vType === "small" || vType === "medium";
+
+    // Exact TextRenderer.jsx padding defaults (handles null properly — never turns null into 0!)
+    const defPadSides = isSingle && isSmallMedium ? 3 : 1;
+    const padTop = pad.top !== null && pad.top !== undefined ? Number(pad.top) : (ov.versePaddingTop !== undefined && ov.versePaddingTop !== null ? Number(ov.versePaddingTop) : 1);
+    const padRight = pad.right !== null && pad.right !== undefined ? Number(pad.right) : defPadSides;
+    const padBottom = pad.bottom !== null && pad.bottom !== undefined ? Number(pad.bottom) : 0;
+    const padLeft = pad.left !== null && pad.left !== undefined ? Number(pad.left) : defPadSides;
+
+    // Exact box layout matching TextRenderer.jsx (supports dragged custom coordinates!)
+    const useCustomCoords = hasBox(refBox) || hasBox(textBox);
+    if (useCustomCoords) {
+      content.style.position = "relative";
+      refArea.style.position = "absolute";
+      refArea.style.left = (refBox.x !== null && refBox.x !== undefined ? refBox.x : 4) + "%";
+      refArea.style.top = (refBox.y !== null && refBox.y !== undefined ? refBox.y : 3) + "%";
+      refArea.style.width = (refBox.width !== null && refBox.width !== undefined ? refBox.width : 92) + "%";
+      refArea.style.height = (refBox.height !== null && refBox.height !== undefined ? refBox.height : 11) + "%";
+      refArea.style.padding = "0";
+      verseArea.style.position = "absolute";
+      verseArea.style.left = (textBox.x !== null && textBox.x !== undefined ? textBox.x : padLeft) + "%";
+      verseArea.style.top = (textBox.y !== null && textBox.y !== undefined ? textBox.y : (idx ? 14 : 6)) + "%";
+      verseArea.style.width = (textBox.width !== null && textBox.width !== undefined ? textBox.width : Math.max(20, 100 - padLeft - padRight)) + "%";
+      verseArea.style.height = (textBox.height !== null && textBox.height !== undefined ? textBox.height : Math.max(20, (idx ? 84 : 90) - padBottom)) + "%";
+      verseArea.style.padding = "0";
+      verseBox.style.height = "100%";
+      verseBox.style.maxHeight = "100%";
+    } else {
+      refArea.style.position = "static";
+      refArea.style.left = refArea.style.top = refArea.style.width = refArea.style.height = "";
+      refArea.style.paddingTop = (ov.indexPaddingTop !== undefined && ov.indexPaddingTop !== null ? Number(ov.indexPaddingTop) : 2.2) * vh + "px";
+      refArea.style.paddingBottom = (0.8 * vh) + "px";
+      refArea.style.minHeight = ((isSingle && isSmallMedium ? 6 : 5) * vh) + "px";
+      verseArea.style.position = "static";
+      verseArea.style.left = verseArea.style.top = verseArea.style.width = verseArea.style.height = "";
+      verseArea.style.padding = (padTop * vh) + "px " + (padRight * vw) + "px " + (padBottom * vh) + "px " + (padLeft * vw) + "px";
+      verseBox.style.height = "";
+      verseBox.style.maxHeight = "94%";
     }
 
-    const tOn = p.tamilEnabled !== false && Boolean(p.tamilText);
-    const eOn = p.englishEnabled !== false && Boolean(p.englishText);
+    const vMap = { top: "flex-start", center: "center", bottom: "flex-end" };
+    const hMap = { left: "flex-start", center: "center", right: "flex-end", justify: "center" };
+    refArea.style.display = idx ? "flex" : "none";
+    refArea.style.justifyContent = hMap[refAlign] || "center";
+    refArea.style.alignItems = vMap[refBox.vAlign] || "center";
+    verseArea.style.alignItems = vMap[textBox.vAlign] || "center";
+    verseArea.style.justifyContent = (isSingle && isSmallMedium) || useCustomCoords ? (hMap[align] || "center") : "flex-start";
+    verseBox.style.alignItems = hMap[align] || "center";
+    verseBox.style.justifyContent = useCustomCoords ? (vMap[textBox.vAlign] || "center") : (isSingle && isSmallMedium ? "center" : "flex-start");
+    verseBox.style.textAlign = align;
+
+    refText.textContent = idx;
+    if (idx) {
+      if (st.fitMode === "fixed" && st.refFontSize) {
+        refText.style.fontSize = Number(st.refFontSize) + "px";
+      } else {
+        const lower = idx.toLowerCase();
+        const isSmallRef = lower.includes("revelation") || lower.includes("வெளிப்படுத்தின") || lower.includes("thessalonians") || lower.includes("தெச");
+        const isMulti = verseCount > 1 || lower.includes("-") || lower.includes(",");
+        let rv = isSmallRef || (isMulti && lower.length > 20) ? 4.6 : (isMulti ? 4.8 : 5.5);
+        refText.style.fontSize = (rv * vw) + "px";
+        const refCW = refArea.clientWidth > 20 ? refArea.clientWidth : w;
+        const targetW = refCW * 0.82;
+        let rs = 0;
+        if (refText.scrollWidth > targetW) {
+          while (refText.scrollWidth > targetW && rv > 2.0 && rs < 100) {
+            rv -= 0.1; refText.style.fontSize = (rv * vw) + "px"; rs++;
+          }
+        } else if (refText.scrollWidth < targetW) {
+          while (refText.scrollWidth < targetW && rv < 6.8 && rs < 100) {
+            rv += 0.1; refText.style.fontSize = (rv * vw) + "px"; rs++;
+          }
+          if (refText.scrollWidth > targetW) { rv -= 0.1; refText.style.fontSize = (rv * vw) + "px"; }
+        }
+        rv = Math.max(1.2, rv + (Number(p.indexFontOffset || 0) * 0.15) + (Number(p.fontSizeOffset || 0) * 0.10));
+        refText.style.fontSize = (rv * vw) + "px";
+      }
+    }
+
+    // Tamil & English text styling + primaryTranslation ordering
     tamil.style.display = tOn ? "block" : "none";
     eng.style.display = eOn ? "block" : "none";
-    tamil.innerHTML = (p.tamilText || "").replace(/\\n/g, "<br>");
-    eng.innerHTML = (p.englishText || "").replace(/\\n/g, "<br>");
+    tamil.style.order = engFirst ? "2" : "1";
+    eng.style.order = engFirst ? "1" : "2";
+    tamil.style.color = textColor;
+    eng.style.color = textColor;
+    tamil.style.fontFamily = fontFamily;
+    eng.style.fontFamily = engFontFamily;
+    tamil.style.fontWeight = st.bold === false ? "400" : "900";
+    eng.style.fontWeight = st.bold === false ? "400" : "600";
+    tamil.style.fontStyle = eng.style.fontStyle = st.italic ? "italic" : "normal";
+    tamil.style.textDecoration = eng.style.textDecoration = st.underline ? "underline" : "none";
+    tamil.style.textAlign = eng.style.textAlign = align;
+    tamil.style.letterSpacing = eng.style.letterSpacing = letterSp;
+    tamil.style.lineHeight = String(st.lineHeight !== null && st.lineHeight !== undefined ? st.lineHeight : (ov.tamilLineHeight !== undefined && ov.tamilLineHeight !== null ? ov.tamilLineHeight : (!isSingle ? 1.35 : 1.28)));
+    eng.style.lineHeight = String(st.lineHeight !== null && st.lineHeight !== undefined ? st.lineHeight : (ov.englishLineHeight !== undefined && ov.englishLineHeight !== null ? ov.englishLineHeight : 1.35));
+    tamil.innerHTML = wrapWordsHtml(p.tamilText || "");
+    eng.innerHTML = wrapWordsHtml(p.englishText || "");
 
-    const isSingle = !idx.includes(",") && !idx.includes("-");
-    const plainLen = (tamil.innerText || "").length * 1.2 + (eng.innerText || "").length;
-    const type = plainLen < 80 ? "small" : (plainLen > 250 ? "large" : "medium");
-    const preset = isSingle && (type !== "large" || !tOn || !eOn) ? PRESETS.huge : (PRESETS[type] || PRESETS.medium);
-    let tVW = preset.tamil, eVW = preset.eng;
-    tamil.style.fontSize = (tVW * vw) + "px";
-    eng.style.fontSize = (eVW * vw) + "px";
-    verseArea.style.padding = (1 * vh) + "px " + (2 * vw) + "px";
-    verseBox.style.justifyContent = isSingle ? "center" : "flex-start";
-    let safety = 0;
-    while (
-      (verseBox.scrollHeight > verseBox.clientHeight + 2 ||
-       (tOn && tamil.scrollWidth > verseBox.clientWidth + 2) ||
-       (eOn && eng.scrollWidth > verseBox.clientWidth + 2)) &&
-      (tOn ? tVW > preset.min : eVW > preset.min) &&
-      safety < 120
-    ) {
-      tVW -= 0.1;
-      eVW -= 0.08;
-      tamil.style.fontSize = (Math.max(0.8, tVW) * vw) + "px";
-      eng.style.fontSize = (Math.max(0.8, eVW) * vw) + "px";
-      safety++;
+    let effType = vType;
+    if (isSingle && (vType === "small" || vType === "medium" || !tOn || !eOn)) effType = "huge";
+    else if (!isSingle) effType = verseCount === 2 ? "multi2" : (verseCount === 3 ? "multi3" : "multi");
+    const preset = PRESETS[effType] || PRESETS.medium;
+
+    if (st.fitMode === "fixed") {
+      tamil.style.fontSize = (Number(st.tamilFontSize) || preset.tamil * vw) + "px";
+      eng.style.fontSize = (Number(st.englishFontSize) || preset.eng * vw) + "px";
+    } else {
+      let tVW = Math.max(1.5, preset.tamil);
+      let eVW = Math.max(1.2, preset.eng);
+      tamil.style.fontSize = (tVW * vw) + "px";
+      eng.style.fontSize = (eVW * vw) + "px";
+      const hardFloor = Math.min(preset.min, 1.8);
+      if (verseBox.clientHeight > 40 && verseBox.clientWidth > 40) {
+        let safety = 0;
+        while (
+          (verseBox.scrollHeight > verseBox.clientHeight + 2 ||
+           verseBox.scrollWidth > verseBox.clientWidth + 2 ||
+           (tOn && tamil.scrollWidth > verseBox.clientWidth + 2) ||
+           (eOn && eng.scrollWidth > verseBox.clientWidth + 2)) &&
+          (tOn ? tVW > hardFloor : eVW > hardFloor) &&
+          safety < 160
+        ) {
+          tVW -= 0.1;
+          eVW -= 0.08;
+          tamil.style.fontSize = (Math.max(0.5, tVW) * vw) + "px";
+          eng.style.fontSize = (Math.max(0.5, eVW) * vw) + "px";
+          safety++;
+        }
+      }
+      const localOff = Number(p.fontSizeOffset || 0);
+      tVW = Math.max(0.8, tVW + (Number(p.tamilFontOffset || 0) + localOff) * 0.15);
+      eVW = Math.max(0.8, eVW + (Number(p.englishFontOffset || 0) + localOff) * 0.12);
+      tamil.style.fontSize = (tVW * vw) + "px";
+      eng.style.fontSize = (eVW * vw) + "px";
+      if (tOn) fixWordOverflow(tamil, verseBox.clientWidth);
+      if (eOn) fixWordOverflow(eng, verseBox.clientWidth);
     }
 
     const wmText = p.customWatermark || s.customWatermark || "";
@@ -467,23 +909,85 @@ function getOutputViewerHtml() {
   });
 
   const badge = document.getElementById("badge");
+  let activeEs = null;
+  let sseHealthy = false;
+  let pollTimer = null;
+
+  const fetchStateOnce = () => {
+    fetch("/state?t=" + Date.now(), { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data) {
+          render(data);
+          if (!sseHealthy) {
+            badge.textContent = "● LIVE (Sync)";
+            badge.classList.remove("off");
+          }
+        }
+      })
+      .catch(() => {});
+  };
+
+  const startPollFallback = () => {
+    if (pollTimer) return;
+    pollTimer = setInterval(() => {
+      if (!sseHealthy) fetchStateOnce();
+    }, 1500);
+  };
+
   const connect = () => {
+    if (activeEs) {
+      try { activeEs.close(); } catch {}
+      activeEs = null;
+    }
     const es = new EventSource("/events");
-    es.onopen = () => { badge.textContent = "● LIVE"; badge.classList.remove("off"); setTimeout(() => { badge.style.opacity = "0.28"; }, 1800); };
+    activeEs = es;
+    es.onopen = () => {
+      sseHealthy = true;
+      badge.textContent = "● LIVE";
+      badge.classList.remove("off");
+      setTimeout(() => { badge.style.opacity = "0.28"; }, 1800);
+    };
     es.onmessage = (ev) => {
+      sseHealthy = true;
       try {
-        render(JSON.parse(ev.data));
+        const msg = JSON.parse(ev.data);
+        if (msg && msg.__videoCommand) {
+          applyVideoCommand(msg);
+          return;
+        }
+        render(msg);
       } catch {}
     };
     es.onerror = () => {
+      sseHealthy = false;
       badge.textContent = "● Reconnecting…";
       badge.classList.add("off");
       badge.style.opacity = "0.85";
+      startPollFallback();
     };
   };
-  if (document.fonts && document.fonts.ready) {
+
+  // Free socket cleanly when a tab/device closes or navigates away
+  window.addEventListener("pagehide", () => {
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    if (activeEs) { try { activeEs.close(); } catch {} activeEs = null; }
+  });
+
+  if (document.fonts) {
+    if (typeof document.fonts.load === "function") {
+      Promise.allSettled([
+        document.fonts.load('normal 100px "TamilBibleFont"'),
+        document.fonts.load('normal 100px "NotoSansTamilRegular"'),
+        document.fonts.load('normal 100px "NotoSansTamilBold"'),
+        document.fonts.load('normal 100px "NotoSansTamilBlack"'),
+      ]).then(() => { if (lastPayload) render(lastPayload); });
+    }
     document.fonts.ready.then(() => { if (lastPayload) render(lastPayload); });
   }
+  // Render current slide IMMEDIATELY before SSE finishes handshaking (prevents blank 4th+ device)
+  fetchStateOnce();
+  startPollFallback();
   connect();
 </script>
 </body>
@@ -509,6 +1013,9 @@ function createLiveOutputServer({ app }) {
   let server = null;
   let activePort = 3951;
   let currentPayload = { isBlank: true };
+  let activeVideoPath = "";
+  let activeVideoId = "";
+  let heartbeatTimer = null;
   const clients = new Set();
   const bgCache = new Map(); // hash -> { contentType, buffer }
 
@@ -529,8 +1036,50 @@ function createLiveOutputServer({ app }) {
   };
 
   const makeLeanBroadcastPayload = (payload) => {
-    if (!payload || typeof payload !== "object") return { isBlank: true };
+    if (!payload || typeof payload !== "object") {
+      activeVideoPath = "";
+      activeVideoId = "";
+      return { isBlank: true };
+    }
     const { settings, ...rest } = payload;
+
+    // Detect active video file and register its path strictly for /local-video?id=<hash>
+    const rawFileType = String(rest.fileType || rest.fileData?.fileType || "").toLowerCase();
+    const rawName = String(rest.name || rest.fileData?.name || "");
+    const rawCandidate =
+      rest.path ||
+      rest.fileData?.path ||
+      rest.localPreview ||
+      rest.fileData?.localPreview ||
+      rest.url ||
+      rest.fileData?.url ||
+      "";
+    const isVideoFile =
+      rest.type === "file" &&
+      (rawFileType.startsWith("video") || VIDEO_EXT_RE.test(rawName) || VIDEO_EXT_RE.test(String(rawCandidate)));
+
+    let videoStreamUrl = "";
+    if (isVideoFile) {
+      if (/^https?:\/\//i.test(String(rawCandidate))) {
+        videoStreamUrl = String(rawCandidate);
+        activeVideoPath = "";
+        activeVideoId = "";
+      } else {
+        const resolvedPath = resolveLocalMediaPath(rawCandidate);
+        if (resolvedPath && fs.existsSync(resolvedPath)) {
+          activeVideoPath = resolvedPath;
+          activeVideoId = crypto.createHash("sha1").update(resolvedPath).digest("hex").slice(0, 12);
+          videoStreamUrl = `/local-video?id=${activeVideoId}`;
+        } else {
+          activeVideoPath = "";
+          activeVideoId = "";
+        }
+      }
+    } else {
+      activeVideoPath = "";
+      activeVideoId = "";
+    }
+
     const leanBg = cacheDataImage(rest.presentationBgImage || settings?.presentationBgImage || "");
     const leanSettings = settings
       ? {
@@ -540,6 +1089,7 @@ function createLiveOutputServer({ app }) {
           presentationBgOpacity: settings.presentationBgOpacity,
           presentationBgColor: settings.presentationBgColor,
           presentationTextColor: settings.presentationTextColor,
+          primaryTranslation: settings.primaryTranslation,
           refUnderlineColor: settings.refUnderlineColor,
           refUnderlineOpacity: settings.refUnderlineOpacity,
           customWatermark: settings.customWatermark,
@@ -548,6 +1098,8 @@ function createLiveOutputServer({ app }) {
       : undefined;
     return {
       ...rest,
+      isVideo: isVideoFile,
+      videoStreamUrl,
       presentationBgImage: leanBg,
       settings: leanSettings,
     };
@@ -556,6 +1108,28 @@ function createLiveOutputServer({ app }) {
   const broadcast = (payload) => {
     currentPayload = makeLeanBroadcastPayload(payload);
     const line = `data: ${JSON.stringify(currentPayload)}\n\n`;
+    for (const res of clients) {
+      try {
+        res.write(line);
+      } catch {
+        clients.delete(res);
+      }
+    }
+  };
+
+  const broadcastVideoCommand = (command) => {
+    if (!command || typeof command !== "object" || !currentPayload?.isVideo) return;
+    if (command.currentTime !== undefined && Number.isFinite(Number(command.currentTime))) {
+      currentPayload.currentTime = Number(command.currentTime);
+    }
+    if (command.isPlaying !== undefined) currentPayload.isPlaying = Boolean(command.isPlaying);
+    if (command.isMuted !== undefined) currentPayload.isMuted = Boolean(command.isMuted);
+    if (command.volume !== undefined && Number.isFinite(Number(command.volume))) {
+      currentPayload.volume = Math.max(0, Math.min(1, Number(command.volume)));
+    }
+    if (command.isLooping !== undefined) currentPayload.isLooping = Boolean(command.isLooping);
+
+    const line = `data: ${JSON.stringify({ __videoCommand: true, ...command })}\n\n`;
     for (const res of clients) {
       try {
         res.write(line);
@@ -585,7 +1159,11 @@ function createLiveOutputServer({ app }) {
       }
 
       if (pathname === "/events") {
-        if (req.socket) req.socket.setNoDelay(true);
+        if (req.socket) {
+          req.socket.setNoDelay(true);
+          req.socket.setKeepAlive(true, 15000);
+          req.socket.setTimeout(0);
+        }
         res.writeHead(200, {
           "Content-Type": "text/event-stream",
           "Cache-Control": "no-cache, no-transform",
@@ -596,7 +1174,13 @@ function createLiveOutputServer({ app }) {
         res.flushHeaders?.();
         res.write(`data: ${JSON.stringify(currentPayload)}\n\n`);
         clients.add(res);
-        req.on("close", () => clients.delete(res));
+        const cleanup = () => {
+          clients.delete(res);
+        };
+        req.on("close", cleanup);
+        req.on("aborted", cleanup);
+        res.on("close", cleanup);
+        res.on("error", cleanup);
         return;
       }
 
@@ -613,6 +1197,98 @@ function createLiveOutputServer({ app }) {
           res.end(entry.buffer);
           return;
         }
+      }
+
+      if (pathname === "/local-video" && (req.method === "GET" || req.method === "HEAD")) {
+        const reqId = reqUrl.searchParams.get("id") || "";
+        if (!activeVideoPath || !activeVideoId || reqId !== activeVideoId || !fs.existsSync(activeVideoPath)) {
+          res.writeHead(404, { "Content-Type": "text/plain" });
+          res.end("Video not found");
+          return;
+        }
+        let stat;
+        try {
+          stat = fs.statSync(activeVideoPath);
+        } catch {
+          res.writeHead(404);
+          res.end();
+          return;
+        }
+        const totalSize = stat.size;
+        const ext = path.extname(activeVideoPath).toLowerCase();
+        const contentType = MIME_MAP[ext] || "video/mp4";
+        const range = req.headers.range;
+
+        if (range) {
+          const m = range.match(/bytes=(\d*)-(\d*)/);
+          const start = m && m[1] ? parseInt(m[1], 10) : 0;
+          const end = m && m[2] ? Math.min(totalSize - 1, parseInt(m[2], 10)) : totalSize - 1;
+          if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= totalSize) {
+            res.writeHead(416, { "Content-Range": `bytes */${totalSize}` });
+            res.end();
+            return;
+          }
+          res.writeHead(206, {
+            "Content-Range": `bytes ${start}-${end}/${totalSize}`,
+            "Accept-Ranges": "bytes",
+            "Content-Length": end - start + 1,
+            "Content-Type": contentType,
+            "Cache-Control": "no-store",
+            "Access-Control-Allow-Origin": "*",
+          });
+          if (req.method === "HEAD") {
+            res.end();
+            return;
+          }
+          const stream = fs.createReadStream(activeVideoPath, { start, end });
+          const closeStream = () => { try { stream.destroy(); } catch {} };
+          req.on("close", closeStream);
+          res.on("close", closeStream);
+          stream.on("error", () => { if (!res.headersSent) res.writeHead(500); res.end(); });
+          stream.pipe(res);
+          return;
+        }
+
+        res.writeHead(200, {
+          "Content-Length": totalSize,
+          "Accept-Ranges": "bytes",
+          "Content-Type": contentType,
+          "Cache-Control": "no-store",
+          "Access-Control-Allow-Origin": "*",
+        });
+        if (req.method === "HEAD") {
+          res.end();
+          return;
+        }
+        const stream = fs.createReadStream(activeVideoPath);
+        const closeStream = () => { try { stream.destroy(); } catch {} };
+        req.on("close", closeStream);
+        res.on("close", closeStream);
+        stream.on("error", () => { if (!res.headersSent) res.writeHead(500); res.end(); });
+        stream.pipe(res);
+        return;
+      }
+
+      if (pathname === "/local-image" && req.method === "GET") {
+        const rawPath = reqUrl.searchParams.get("path") || "";
+        let p = rawPath.trim();
+        if (/^local-file:\/\/\//i.test(p)) p = decodeURIComponent(p.replace(/^local-file:\/\/\//i, ""));
+        else if (/^local-file:\/\//i.test(p)) p = decodeURIComponent(p.replace(/^local-file:\/\//i, ""));
+        else if (/^file:\/\/\//i.test(p)) p = decodeURIComponent(p.replace(/^file:\/\/\//i, ""));
+        if (/^[a-zA-Z]\//.test(p)) p = p[0] + ":/" + p.slice(2);
+        const ext = path.extname(p).toLowerCase();
+        if ([".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"].includes(ext) && fs.existsSync(p)) {
+          res.writeHead(200, {
+            "Content-Type": MIME_MAP[ext] || "image/jpeg",
+            "Cache-Control": "public, max-age=3600",
+            "Access-Control-Allow-Origin": "*",
+          });
+          fs.createReadStream(p).pipe(res);
+          return;
+        }
+        res.writeHead(404);
+        res.end();
+        return;
       }
 
       if (pathname === "/state") {
@@ -646,6 +1322,26 @@ function createLiveOutputServer({ app }) {
       res.end("Not Found");
     });
 
+    // Support many simultaneous LAN devices cleanly + keep SSE sockets alive past idle Wi-Fi timeouts
+    server.maxConnections = 200;
+    server.keepAliveTimeout = 65000;
+    server.headersTimeout = 70000;
+    if (!heartbeatTimer) {
+      heartbeatTimer = setInterval(() => {
+        for (const res of Array.from(clients)) {
+          try {
+            if (res.writableEnded || res.destroyed) {
+              clients.delete(res);
+            } else {
+              res.write(": ping\n\n");
+            }
+          } catch {
+            clients.delete(res);
+          }
+        }
+      }, 15000);
+    }
+
     const tryListen = (port) => {
       activePort = port;
       server.once("error", (err) => {
@@ -664,6 +1360,10 @@ function createLiveOutputServer({ app }) {
   };
 
   const stop = () => {
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
     for (const res of clients) {
       try { res.end(); } catch {}
     }
@@ -692,7 +1392,7 @@ function createLiveOutputServer({ app }) {
     return getInfo();
   };
 
-  return { start, stop, broadcast, getInfo, setEnabled };
+  return { start, stop, broadcast, broadcastVideoCommand, getInfo, setEnabled };
 }
 
 module.exports = { createLiveOutputServer };

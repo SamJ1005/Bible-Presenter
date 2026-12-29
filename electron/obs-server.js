@@ -541,7 +541,7 @@ function createObsServer({ app, getMainWin }) {
     text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
   }
   .mini-ref {
-    font-size: clamp(7.5px, 3.2cqw, 10px);
+    font-size: clamp(6px, 4.6cqw, 14px);
     font-weight: 700;
     line-height: 1.15;
     padding-bottom: 1.5px;
@@ -557,30 +557,33 @@ function createObsServer({ app, getMainWin }) {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 2px;
+    gap: 1.5cqw;
     width: 100%;
     min-height: 0;
     overflow: hidden;
   }
   .mini-text {
-    font-size: clamp(7.5px, 3.3cqw, 11px);
-    line-height: 1.24;
+    font-size: clamp(6px, 4.6cqw, 15px);
+    line-height: 1.28;
     font-weight: 700;
     white-space: pre-line;
     display: -webkit-box;
-    -webkit-line-clamp: 4;
+    -webkit-line-clamp: 6;
     -webkit-box-orient: vertical;
     overflow: hidden;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
     width: 100%;
   }
   .mini-text.eng {
-    font-size: clamp(7px, 2.9cqw, 9.8px);
+    font-size: clamp(5.5px, 3.6cqw, 12px);
     font-weight: 600;
     opacity: 0.94;
-    -webkit-line-clamp: 3;
+    -webkit-line-clamp: 4;
   }
   .mini-text.tam {
-    -webkit-line-clamp: 3;
+    font-size: clamp(6px, 3.9cqw, 13px);
+    -webkit-line-clamp: 4;
   }
   .mini-img {
     width: 100%;
@@ -1023,7 +1026,7 @@ function createObsServer({ app, getMainWin }) {
         bar.style.backgroundSize = "100% 100%";
       }
       const tx = document.createElement("div");
-      tx.style.cssText = "width:100%;font-family:'TamilBibleFont',Arial,sans-serif;font-size:8.5px;line-height:1.25;white-space:pre-line;word-break:break-word;text-shadow:0 1px 4px rgba(0,0,0,0.9);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;";
+      tx.style.cssText = "width:100%;max-width:94%;font-family:'TamilBibleFont',Arial,sans-serif;font-size:clamp(5.5px, 2.5cqw, 11px);line-height:1.26;white-space:pre-line;word-break:keep-all;overflow-wrap:anywhere;text-shadow:0 1px 4px rgba(0,0,0,0.9);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;";
       tx.style.color = (style && style.textColor) || "#ffffff";
       tx.style.textAlign = (style && style.textAlign) || "center";
       tx.style.fontWeight = (style && style.bold === false) ? "400" : "700";
@@ -1489,6 +1492,24 @@ function createObsServer({ app, getMainWin }) {
     };
     document.getElementById("blankBtn").onclick = () => sendAction({ type: "blankPresentation" });
     document.getElementById("closeBtn").onclick = () => sendAction({ type: "closePresentation" });
+
+    // Keyboard arrow navigation inside OBS Dock (works across Bible, Playlist, Songs FS & LT)
+    document.addEventListener("keydown", (e) => {
+      const tag = (document.activeElement && document.activeElement.tagName) || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (document.activeElement && document.activeElement.isContentEditable)) {
+        return;
+      }
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+        e.preventDefault();
+        document.getElementById("nextBtn").click();
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+        e.preventDefault();
+        document.getElementById("prevBtn").click();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        document.getElementById("blankBtn").click();
+      }
+    });
   }
 
   async function init() {

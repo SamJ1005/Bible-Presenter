@@ -387,6 +387,8 @@ const Songs = forwardRef(({
   user,
   sendToPresentation,
   openBlankPresentation,
+  backdropLabel = "",
+  onExitSongOverlay = null,
 }, ref) => {
   const storageKey = getSongsStorageKey(user);
   const [songs, setSongs] = useState(() => {
@@ -1360,6 +1362,12 @@ const Songs = forwardRef(({
         }
       },
       isPresenting: () => Boolean(liveSongId || liveLtSongId),
+      clearLive: () => {
+        setLiveSongId(null);
+        setLiveSlideId(null);
+        setLiveLtSongId(null);
+        setLiveLtSlideId(null);
+      },
     }),
     [navigateLiveSlide, liveSongId, liveLtSongId, outputMode]
   );
@@ -1386,6 +1394,10 @@ const Songs = forwardRef(({
           return;
         }
         e.preventDefault();
+        // If a Playlist poster is underneath the live Song, 1st Esc returns straight to the poster!
+        if ((liveSongId || liveLtSongId) && onExitSongOverlay?.()) {
+          return;
+        }
         setLiveSongId(null);
         setLiveSlideId(null);
         setLiveLtSongId(null);
@@ -1521,6 +1533,9 @@ const Songs = forwardRef(({
     menuSongId,
     renameSongId,
     openBlankPresentation,
+    onExitSongOverlay,
+    liveSongId,
+    liveLtSongId,
     centerView,
     isActiveTab,
   ]);
@@ -2517,6 +2532,27 @@ const Songs = forwardRef(({
             >
               {selectedSong ? selectedSong.name : "Select or import a song"}
             </div>
+            {backdropLabel && (liveSong || liveLtSong) && (
+              <button
+                type="button"
+                title="Dismiss song lyrics and return immediately to the Playlist poster underneath (Esc)"
+                onClick={() => onExitSongOverlay?.()}
+                style={{
+                  cursor: "pointer",
+                  fontSize: "11px",
+                  fontWeight: 700,
+                  padding: "3px 9px",
+                  borderRadius: "10px",
+                  border: `1px solid ${accent}`,
+                  background: isDark ? "rgba(0,255,153,0.12)" : "rgba(0,51,153,0.08)",
+                  color: accent,
+                  whiteSpace: "nowrap",
+                  flexShrink: 0,
+                }}
+              >
+                ↩ Esc → {backdropLabel}
+              </button>
+            )}
             {liveSong && selectedSong && liveSong.id !== selectedSong.id && (
               <button
                 type="button"

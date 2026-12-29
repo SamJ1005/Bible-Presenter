@@ -104,6 +104,8 @@ export function resolveFontPreset({ type, isSingle, verseCount, tamilEnabled, en
 
 /**
  * Shrinks only individual words that still exceed containerWidth (matching presentation.html).
+ * Uses unscaled offsetWidth (NOT getBoundingClientRect().width) so it works identically inside
+ * CSS-scaled SlideViewport preview cards!
  */
 export function fixWordOverflow(el, containerWidth) {
   if (!el || !containerWidth || containerWidth <= 10) return;
@@ -111,8 +113,8 @@ export function fixWordOverflow(el, containerWidth) {
   words.forEach((span) => {
     span.style.fontSize = "";
     span.style.display = "inline";
-    // Measure natural single-word width; only switch to inline-block if shrinking is needed
-    if (span.getBoundingClientRect().width > containerWidth + 1) {
+    // Measure natural unscaled single-word width inside the logical canvas
+    if (span.offsetWidth > containerWidth + 1) {
       span.style.display = "inline-block";
       let fs = parseFloat(window.getComputedStyle(span).fontSize);
       let safety = 0;
@@ -243,14 +245,16 @@ export function fitVerseElements({
   if (tamilEl && tamilEnabled) tamilEl.style.fontSize = `${tamilVW * vwUnit}px`;
   if (engEl && englishEnabled) engEl.style.fontSize = `${engVW * vwUnit}px`;
 
-  if (boxEl.clientHeight > 50 && boxEl.clientWidth > 50) {
+  const hardFloor = Math.min(preset.min, 1.8);
+  if (boxEl.clientHeight > 40 && boxEl.clientWidth > 40) {
     let safety = 0;
     while (
       (boxEl.scrollHeight > boxEl.clientHeight + 2 ||
+        boxEl.scrollWidth > boxEl.clientWidth + 2 ||
         (tamilEl && tamilEnabled && tamilEl.scrollWidth > boxEl.clientWidth + 2) ||
         (engEl && englishEnabled && engEl.scrollWidth > boxEl.clientWidth + 2)) &&
-      (tamilEnabled ? tamilVW > preset.min : engVW > preset.min) &&
-      safety < 120
+      (tamilEnabled ? tamilVW > hardFloor : engVW > hardFloor) &&
+      safety < 160
     ) {
       tamilVW -= 0.1;
       engVW -= 0.08;

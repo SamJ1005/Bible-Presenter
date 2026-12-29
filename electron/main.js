@@ -381,6 +381,8 @@ ipcMain.on("presentation-prev-verse", () => {
 });
 
 ipcMain.on("control-presentation-video", (event, command) => {
+  // Mirror playback controls (play/pause/seek/mute/volume/loop) to Live Output viewers
+  if (liveOutputServer) liveOutputServer.broadcastVideoCommand(command);
   // If sent from main control window, forward to presentation windows
   if (mainWin && !mainWin.isDestroyed() && event.sender === mainWin.webContents) {
     if (presentationWin && !presentationWin.isDestroyed()) {

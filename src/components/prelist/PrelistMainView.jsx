@@ -46,7 +46,7 @@ const PrelistMainView = ({
   };
 
   return (
-    <div style={{ flex: 1, padding: "5px" }}>
+    <div style={{ flex: 1, minWidth: 0, padding: "5px", overflow: "hidden" }}>
       <div
         style={{
           height: "calc(100vh - 100px)",

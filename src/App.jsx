@@ -882,6 +882,10 @@ export default function App() {
   }, [selectedBook, selectedChapter, selectedVerse]);
 
   const presentationOpenedRef = useRef(false);
+  // Remembers the last Playlist poster/slide shown so Song lyrics sit above it;
+  // pressing Esc/Close while a Song is live instantly drops back to this poster!
+  const savedBackdropPayloadRef = useRef(null);
+  const [backdropLabel, setBackdropLabel] = useState("");
 
   // ---- presentation (IPC) helpers
   const { sendToPresentation: rawSendToPresentation, rePresentWithSettings } =
@@ -890,9 +894,23 @@ export default function App() {
       getEnglishVerse,
     });
 
-  // Wrapped sender that marks the presentation as "active" for live updates
+  // Wrapped sender that marks the presentation as "active" and tracks Playlist backdrop underneath Songs
   const sendToPresentation = useCallback((params) => {
     presentationOpenedRef.current = true;
+    if (params && !params.isBlank && !params.isSongSlide) {
+      if (params.viewMode === "prelist") {
+        savedBackdropPayloadRef.current = params;
+        const lbl =
+          params.fileData?.name ||
+          params.name ||
+          params.index ||
+          (params.type === "custom" ? "Custom Slide" : "Poster");
+        setBackdropLabel(String(lbl).slice(0, 32));
+      } else if (params.viewMode === "bible" || !params.viewMode) {
+        savedBackdropPayloadRef.current = null;
+        setBackdropLabel("");
+      }
+    }
     rawSendToPresentation(params);
   }, [rawSendToPresentation]);
 
@@ -1076,16 +1094,39 @@ export default function App() {
     }, 150);
   }, [settings]);
 
+  // Returns true if a live Song overlay was dismissed back to the Playlist poster underneath
+  const handleExitSongOverlay = useCallback(() => {
+    const isSongLive = Boolean(songsRef.current?.isPresenting?.());
+    const backdrop = savedBackdropPayloadRef.current;
+    if (isSongLive && backdrop) {
+      songsRef.current?.clearLive?.();
+      rawSendToPresentation({
+        ...backdrop,
+        settings: {
+          ...(backdrop.settings || settings),
+          enableTransition: false,
+        },
+      });
+      toast(`↩ Back to ${backdropLabel || "poster"}`, { id: "restore-backdrop", duration: 1800 });
+      return true;
+    }
+    return false;
+  }, [rawSendToPresentation, settings, backdropLabel]);
+
   const handleClosePresentation = useCallback(() => {
+    // If a Song is live over a Playlist poster, 1st Close returns to the poster!
+    if (handleExitSongOverlay()) return;
     setIsBlankMode(false);
     presentationOpenedRef.current = false;
+    savedBackdropPayloadRef.current = null;
+    setBackdropLabel("");
     // Send a message to fade out the body before closing
     window.electron.sendPresentation?.({ fadeOutOnly: true });
     window.electron.sendVideoCommand?.({ action: "pause", isPlaying: false });
     setTimeout(() => {
       window.api.closePresentation?.();
     }, 250);
-  }, []);
+  }, [handleExitSongOverlay]);
 
   // Navigation handlers as callbacks so they can be reused by buttons and IPC
   const handleNext = useCallback(() => {
@@ -1497,6 +1538,14 @@ export default function App() {
 
     // Cloudinary Sync: Fetch image by its name. If already available in Cloudinary, don't duplicate; else push the image.
     (async () => {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        updateQueueItem(newItemId, {
+          cloudUploadStatus: 'local',
+          url: initialLocalUrl || '[local-only]',
+        });
+        toast(`Saved "${fileObj.name}" locally (offline)`);
+        return;
+      }
       try {
         const publicId = getCleanImagePublicId(fileObj.name);
         const existingCloudUrl = await checkCloudinaryImageExists(publicId, fileObj.name);
@@ -1518,21 +1567,25 @@ export default function App() {
           return;
         }
 
-        // Image not in Cloudinary: push / upload image
-        const url = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`;
-        const formData = new FormData();
-        formData.append("file", fileObj);
-        formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
-        formData.append("public_id", publicId);
+        // Helper for Cloudinary upload (retries automatically without public_id if preset forbids custom IDs/overwrites)
+        const uploadToCloudinary = async (withPublicId) => {
+          const uploadUrl = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`;
+          const fd = new FormData();
+          fd.append("file", fileObj);
+          fd.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
+          if (withPublicId && publicId) fd.append("public_id", publicId);
+          const resp = await fetch(uploadUrl, { method: "POST", body: fd });
+          const json = await resp.json().catch(() => ({}));
+          return { ok: resp.ok && Boolean(json.secure_url), json };
+        };
 
-        const response = await fetch(url, {
-          method: "POST",
-          body: formData,
-        });
-        const data = await response.json();
+        let result = await uploadToCloudinary(Boolean(publicId));
+        if (!result.ok && publicId) {
+          result = await uploadToCloudinary(false);
+        }
 
-        if (data.secure_url) {
-          const downloadURL = data.secure_url;
+        if (result.ok) {
+          const downloadURL = result.json.secure_url;
           let newLocalUrl = initialLocalUrl;
           if (!newLocalUrl && window.api && window.api.downloadMediaFile) {
             const cleanFileName = fileObj.name.replace(/[^a-zA-Z0-9.\-_]/g, '_');
@@ -1547,22 +1600,24 @@ export default function App() {
           });
           toast.success(`Synced "${fileObj.name}"`);
         } else {
-          console.warn("Can't upload large file:", fileObj?.name || "");
+          const reason = result.json?.error?.message || "Upload rejected";
+          console.warn("[Cloudinary] Image sync failed:", fileObj?.name, reason);
           updateQueueItem(newItemId, {
             cloudUploadStatus: 'error',
             url: initialLocalUrl || '[upload-failed]',
             imageUrl: '[upload-failed]',
           });
-          toast.error(`Can't upload large file "${fileObj.name}" (saved locally)`);
+          toast.error(`Image sync failed for "${fileObj.name}": ${reason} (saved locally)`);
         }
       } catch (err) {
-        console.warn("Can't upload large file:", fileObj?.name || "");
+        const reason = err?.message || "Network error";
+        console.warn("[Cloudinary] Image sync error:", fileObj?.name, reason);
         updateQueueItem(newItemId, {
           cloudUploadStatus: 'error',
           url: initialLocalUrl || '[upload-failed]',
           imageUrl: '[upload-failed]',
         });
-        toast.error(`Can't upload large file "${fileObj.name}" (saved locally)`);
+        toast.error(`Image sync failed for "${fileObj.name}": ${reason} (saved locally)`);
       }
     })();
 
@@ -2671,6 +2726,8 @@ export default function App() {
           sendToPresentation={sendToPresentation}
           openBlankPresentation={handleBlankPresentation}
           closePresentation={handleClosePresentation}
+          backdropLabel={backdropLabel}
+          onExitSongOverlay={handleExitSongOverlay}
         />
       </div>
 
